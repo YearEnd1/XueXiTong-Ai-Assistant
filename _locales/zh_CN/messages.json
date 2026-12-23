@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "学习通 AI 自动答题助手",
+    "description": "扩展名称"
+  },
+  "extDescription": {
+    "message": "自动识别超星学习通/考试答题页，调用大模型 API 生成并填写答案；默认预览确认，不自动提交。",
+    "description": "扩展简短说明"
+  }
+}

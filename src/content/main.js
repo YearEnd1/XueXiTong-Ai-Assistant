@@ -17,6 +17,28 @@
   // 总开关：关闭后 AI 答题/回填/交卷全部暂停（识别与面板仍可用）
   function masterOn() { return !state.cfg || state.cfg.masterEnabled !== false; }
 
+  // 学习通自有域名（不含泛 edu.cn）：智能显示仅在以下域名或识别到题目的页面自动弹出
+  const CHAOXING_RE = /(^|\.)(chaoxing\.(com|cn)|xueyinonline\.(com|cn))$/i;
+  let started = false;
+
+  function siteKey() { return String((root.location && root.location.hostname) || '').toLowerCase().replace(/^www\./, ''); }
+
+  // 已屏蔽站点（含子域名）
+  function isBlockedSite() {
+    const key = siteKey();
+    if (!key) return false;
+    const list = (state.cfg && Array.isArray(state.cfg.blockedSites)) ? state.cfg.blockedSites : [];
+    return list.some(s => key === s || key.endsWith('.' + s));
+  }
+
+  // 是否允许自动弹出悬浮窗：关闭「智能显示」时任意站点；否则学习通域名或识别到题目
+  function siteAllowed() {
+    if (isBlockedSite()) return false;
+    if (state.cfg && state.cfg.smartShow === false) return true;
+    if (CHAOXING_RE.test(siteKey())) return true;
+    return !!(state.scan && state.scan.questions.length);
+  }
+
   // toast 只在挂载了面板的窗口显示（顶层，或识别到题目的子框架）
   function toast(text, tone) { if (state.panelMounted) CQ.panel.toast(text, tone); }
 
@@ -26,33 +48,52 @@
     try {
       if (!document.body) return; // about:blank 子框架等
       state.cfg = await CQ.store.get();
-      let det = { isAnswerPage: false, kind: '未知页面' };
-      try { det = CQ.extractor.detectPage(document); } catch (e) { /* 识别异常也保留面板 */ }
-      state.det = det;
-      let scan = null;
-      try { scan = CQ.extractor.scan(document); } catch (e) { scan = { questions: [], kind: '识别异常' }; }
-      state.scan = scan;
-      // 悬浮窗仲裁：每个标签页只显示一个面板（题目最多的框架优先，无题时顶层常驻）
-      report(det, state.scan); // 先上报，后台据此仲裁归属
-      const wait = !isTop ? 300 : (scan.questions.length ? 0 : 600);
-      setTimeout(() => decidePanel(), wait);
-
-      const mo = new MutationObserver(U.debounce(() => rescan(), 1200));
-      mo.observe(document.documentElement, { childList: true, subtree: true });
-
-      if (state.cfg.autoAnswer && state.cfg.masterEnabled !== false && state.scan.questions.length) {
-        state.autoSig = sigOf(state.scan.questions);
-        setTimeout(() => answerFlow(), 800);
-      }
-      chrome.runtime.onMessage.addListener(onMessage);
+      try { chrome.storage.onChanged.addListener(onStorageChanged); } catch (e) { /* ignore */ }
+      if (isBlockedSite()) return; // 已屏蔽本站：不扫描、不弹出、不答题
+      await start();
     } catch (e) {
       try { toast('初始化失败：' + e.message, 'err'); } catch (e2) { /* ignore */ }
     }
   }
 
+  async function start() {
+    if (started) return;
+    started = true;
+    let det = { isAnswerPage: false, kind: '未知页面' };
+    try { det = CQ.extractor.detectPage(document); } catch (e) { /* 识别异常也保留面板 */ }
+    state.det = det;
+    let scan = null;
+    try { scan = CQ.extractor.scan(document); } catch (e) { scan = { questions: [], kind: '识别异常' }; }
+    state.scan = scan;
+    // 悬浮窗仲裁：每个标签页只显示一个面板（题目最多的框架优先，无题时顶层常驻）
+    report(det, state.scan); // 先上报，后台据此仲裁归属
+    const wait = !isTop ? 300 : (scan.questions.length ? 0 : 600);
+    setTimeout(() => decidePanel(), wait);
+
+    const mo = new MutationObserver(U.debounce(() => rescan(), 1200));
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+
+    if (state.cfg.autoAnswer && state.cfg.masterEnabled !== false && state.scan.questions.length) {
+      state.autoSig = sigOf(state.scan.questions);
+      setTimeout(() => answerFlow(), 800);
+    }
+    chrome.runtime.onMessage.addListener(onMessage);
+  }
+
+  // 设置页修改配置（屏蔽/取消屏蔽/智能显示等）后实时生效
+  function onStorageChanged(changes, area) {
+    if (area !== 'local' || !changes.cqConfig) return;
+    state.cfg = CQ.store.normalize(changes.cqConfig.newValue);
+    if (isBlockedSite()) { if (state.panelMounted) unmountPanel(); return; }
+    if (!started) { start(); return; }
+    if (state.panelMounted) updateUi();
+    decidePanel();
+  }
+
   /* ---------- 悬浮窗挂载（由后台仲裁：每标签页唯一） ---------- */
   function mountPanel() {
     if (state.panelClosed) return; // 用户点过关闭，刷新页面前不再自动弹出
+    if (!siteAllowed()) return; // 已屏蔽 / 非学习通域名且未识别到题目
     if (state.panelMounted && CQ.panel.mounted()) return;
     state.panelMounted = true;
     CQ.panel.mount({ cfg: state.cfg });
@@ -74,6 +115,12 @@
 
   async function decidePanel() {
     try {
+      if (!state.cfg || isBlockedSite()) return;
+      if (!siteAllowed()) {
+        // 非学习通域名且未识别到题目：不自动弹出；已弹出的（题目消失后）收起
+        if (state.panelMounted) unmountPanel();
+        return;
+      }
       const vis = (window.innerWidth > 120 && window.innerHeight > 120);
       const r = await U.safeSend({ type: CQ.MSG.PANEL_DECIDE, count: (state.scan && state.scan.questions.length) || 0, vis });
       if (r && r.ok) {
@@ -144,11 +191,40 @@
       toast('已清空');
     });
     CQ.panel.on('submit', () => submitFlow());
+    CQ.panel.on('block', () => blockSite());
+  }
+
+  /* ---------- 屏蔽本站（不再自动弹出悬浮窗，可在设置中心取消，或立即撤销） ---------- */
+  function blockSite() {
+    const key = siteKey();
+    if (!key) return;
+    const cur = state.cfg || {};
+    if ((cur.blockedSites || []).includes(key)) { unmountPanel(); return; }
+    const next = { ...cur, blockedSites: [...(cur.blockedSites || []), key] };
+    state.cfg = next;
+    CQ.store.set(next);
+    unmountPanel();
+    if (next.blockHint !== false) {
+      CQ.panel.toast('已屏蔽 ' + key + '：以后不再弹出悬浮窗（可在设置中心取消屏蔽）', '', {
+        label: '撤销',
+        fn: () => undoBlockSite(key)
+      });
+    }
+  }
+
+  async function undoBlockSite(key) {
+    try {
+      const cur = await CQ.store.get();
+      const next = { ...cur, blockedSites: (cur.blockedSites || []).filter(s => s !== key) };
+      state.cfg = await CQ.store.set(next);
+      if (!isBlockedSite() && siteAllowed()) mountPanel();
+    } catch (e) { /* ignore */ }
   }
 
   /* ---------- AI 答题 ---------- */
   async function answerFlow() {
     if (state.answering) return;
+    if (isBlockedSite()) return;
     if (!masterOn()) { toast('总开关已关闭，AI 答题已暂停', 'err'); return; }
     state.cfg = await CQ.store.get();
     const scan = CQ.extractor.scan(document);
@@ -344,7 +420,7 @@
       let r = { ok: true };
       switch (msg.cmd) {
         case 'ping': break; // 后台存活探测
-        case 'mount': mountPanel(); break;
+        case 'mount': if (siteAllowed() && !isBlockedSite()) mountPanel(); break;
         case 'unmount': unmountPanel(); break;
         case 'rescan': rescan(); break;
         case 'answer': await answerFlow(); break;

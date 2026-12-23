@@ -9,10 +9,12 @@ A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages,
 ## 功能特性 / Features
 
 - **自动识别答题页 / Auto page detection**：作业、考试、测验等容器；支持单选、多选、判断、填空（含多空）、简答。
-- **任意 OpenAI 兼容 API / Any OpenAI-compatible API**：DeepSeek、OpenAI GPT-6.x、通义千问 Qwen、智谱 GLM、Kimi、Gemini、Claude、Grok 等预设，也支持自定义 Base URL、模型名与附加请求头。
+- **OpenAI 兼容 / Anthropic Claude 双协议**：DeepSeek、OpenAI GPT-6.x、通义千问 Qwen、智谱 GLM、Kimi、Gemini、Claude、Grok、免密网关与 WorkBuddy 等预设；也支持自定义第三方网关（Base URL + 附加请求头），接口协议可选 `OpenAI 兼容` 或 `Anthropic Claude`。
+- **模型探测 + 下拉选择（v1.4.0）**：设置页「模型」改为下拉框，不再手填；点「探测模型」从当前端点拉取可用模型列表，自动填入下拉框供选择（探测失败会给出明确原因）。
 - **免密网关 / Key-free gateways**：OpenCode Zen 与 Kilo 公开免费车道预设（有配额与地区限制）。
 - **WorkBuddy 渠道 / WorkBuddy lane**：接入腾讯 Copilot（CodeBuddy / WorkBuddy）模型，使用自己的登录令牌与积分。
-- **悬浮面板 / Floating panel**：Shadow DOM 隔离样式；全页面可拖动（已钳制在视口内）；答题页自动识别，非答题页常驻不误报。
+- **悬浮面板 / Floating panel**：Shadow DOM 隔离样式；全页面可拖动（已钳制在视口内）；答题页自动识别。
+- **智能显示 / 网页屏蔽（v1.4.0）**：默认只在学习通 / 超星域名，或识别到答题页的网站（含 `*.edu.cn` 上的答题页）自动弹出悬浮窗，普通网页不再误弹；面板标题栏点「⊘」即可屏蔽当前网站（含子域名），之后刷新或再次访问都不再弹出；误点可点提示条里的「撤销」立即恢复，也可在设置页「已屏蔽网站」列表里取消屏蔽；关闭「智能显示」可恢复旧版全站常驻。
 - **答案检测 / Answer verification**（v1.2.0）：首次回答后独立二次核验，不一致的题目单独重新回答（可在设置页 / 弹窗中开关）。
 - **安全默认 / Safe defaults**：预览优先（不自动回填）、自动交卷关闭、自动识别开启、答案缓存开启。
 - **自动跳转下一章节 / Auto next chapter**（v1.3.0）：交卷成功后自动点击「下一章节/下一节」入口进入下一章答题页（可在设置页 / 弹窗开关）。
@@ -35,7 +37,7 @@ A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages,
 ## 快速开始 / Quick Start
 
 1. 打开扩展**设置页**（扩展图标  设置，或 `edge://extensions`  详细信息  扩展选项）。
-2. 在「模型预设」下拉框选择渠道（如 `通义千问 Qwen3.5-Plus`、`DeepSeek V4 Pro`、`免密网关 Zen` ）。
+2. 在「模型」下拉框直接选择模型（如 `通义千问 qwen3.5-plus`、`DeepSeek deepseek-v4-pro`、`免密网关 Zen`）；使用自建 / 第三方网关时先选接口协议（OpenAI 兼容 / Anthropic Claude）、填 Base URL 与 API Key，再点 **探测模型** 把网关返回的模型填进下拉框。
 3. 需要 Key 的渠道：填写 API Key（阿里云百炼、DeepSeek、OpenAI 等在各自官网申请 `sk-`）。
 4. 点 **测试连接**。若提示跨域失败，点设置页的 **申请 API 站点访问权限** 并允许该域名。
 5. 打开学习通答题页  悬浮面板点 **识别**  **AI 答题**  检查答案  **应用**（回填）。
@@ -59,7 +61,25 @@ A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages,
 | 免密网关 Kilo | kilo-auto/free |  | 免费池自动路由；官方声明提示词可能被上游记录 |
 | WorkBuddy | wb-cn-deepseek-v4.1-flash / wb-cn-deepseek-v4-pro / wb-cn-glm-5.3 / wb-cn-kimi-k3 / wb-cn-minimax-m3 / wb-global-kimi-k3 |  | 腾讯 Copilot：需自己的 WorkBuddy 登录令牌，消耗你的积分 |
 
-自定义渠道：接口协议选 `OpenAI 兼容` 或 `Anthropic`，填写任意 Base URL、模型名与附加请求头即可接入其他服务。
+自定义渠道：接口协议选 `OpenAI 兼容` 或 `Anthropic Claude`，填写任意 Base URL、API Key 与附加请求头，点「探测模型」后在下拉框选择模型（也可继续选内置预设）即可接入其他服务。
+
+---
+
+## 模型选择与探测 / Model Selection
+
+- **模型下拉框**：按当前接口协议分组列出内置预设（如 `内置预设 · OpenAI 兼容`），同时显示「探测到的模型（N）」分组；选中的内置预设会自动带出对应渠道的协议与 Base URL。
+- **两种协议**：`OpenAI 兼容`（`/chat/completions`）与 `Anthropic Claude`（`/v1/messages`）；选 Claude 预设会自动切换为 Anthropic 协议并带出官方端点。
+- **探测模型**：设置页点「探测模型」，扩展会向 `Base URL` 发 `GET /v1/models`（地址缺 `/v1` 会自动补全）并把返回的模型 id 列表填入下拉框；WorkBuddy 渠道直接展示内置模型清单（不联网）；Zen / Kilo 免密网关用公开车道探测。
+- 探测前需点设置页的「申请 API 站点访问权限」授权目标域名（自定义网关域名也要授权）；失败时会显示 HTTP 状态、非 JSON 响应或网络错误原因。
+
+---
+
+## 智能显示与网页屏蔽 / Smart Display & Site Blocking
+
+- **默认只在该弹的页面弹出**：学习通 / 超星域名（chaoxing.com / chaoxing.cn / xueyinonline.com）照常自动弹出；其它网站（如 `*.edu.cn`）只有识别到题目时才弹出，普通视频 / 资料 / 空题页不再误弹。
+- **一键屏蔽**：悬浮窗标题栏点「⊘」即屏蔽当前站点（同时覆盖其子域名），面板立即收起，本页与之后访问该站点都不再弹出。
+- **撤回屏蔽**：屏蔽后面板位置会显示提示条，点「撤销」立即恢复；也可在设置页「已屏蔽网站」列表里点「取消屏蔽」，已打开的页面会实时恢复，无需刷新。设置页把「屏蔽后显示可撤销提示条」关掉则不显示该提示。
+- **兼容旧行为**：设置页关闭「智能显示」后，悬浮窗恢复为在所有页面常驻（已屏蔽站点仍然生效）。
 
 ---
 
@@ -84,7 +104,10 @@ A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages,
 | 图片题答不了 | 换 `vision: true` 的预设（如 qwen3-vl-plus / gpt-4o）并在设置页开启「启用视觉模型」 |
 | 填空题多空只填第一空 | v1.2.0 已修复（空位数识别 + 一一对应填写 + 提示词约束）；若仍异常请提交 Issue 并附页面 URL |
 | 换模型后答案没变 | 关闭「答案缓存」或清空缓存（缓存键不含模型名，旧答案会被复用） |
-| API 返回 400 模型名不支持 | 确认渠道支持的模型名（如 DeepSeek 账户只认 deepseek-flash / deepseek-v4-pro），改预设或手填 |
+| API 返回 400 模型名不支持 | 确认渠道支持的模型名（如 DeepSeek 账户只认 deepseek-flash / deepseek-v4-pro）：在下拉框改选其它内置预设，或点「探测模型」后从探测结果里选 |
+| 普通网页也弹悬浮窗 | 点悬浮窗标题栏「⊘」屏蔽该网站；或在设置页确认「智能显示」已开启；仍有非答题页被误判可把页面 URL 提交 Issue |
+| 误点「⊘」屏蔽了网站 | 点提示条里的「撤销」，或到设置页「已屏蔽网站」列表点「取消屏蔽」 |
+| 探测模型失败 | 先点「申请 API 站点访问权限」授权该域名；核对 Base URL 与 API Key；HTTP 401/403 多为 Key 无效或无权限，404 可能该网关未提供 `/v1/models`（可直接选内置预设） |
 
 ---
 
@@ -107,9 +130,9 @@ For study assistance only. Please follow your school's academic integrity rules 
 ## 开发与测试 / Development
 
 - 纯原生 JavaScript + Chrome MV3 API，无构建步骤、无第三方运行时依赖。
-- `node test/smoke.mjs`：纯逻辑冒烟测试（解析、缓存键、判断题映射、答案比较器、预设完整性）。
+- `node test/smoke.mjs`：纯逻辑冒烟测试（解析、缓存键、判断题映射、答案比较器、预设完整性、屏蔽站点归一化、模型探测 `probeModels` 的端点 / 请求头 / 解析 / 错误处理）。
 - `test/cdp-*.mjs` + `test/serve.js`：基于 CDP 的浏览器回归（需本机 Edge；详见测试脚本注释）。
-- 版本历史：v1.0 基础答题  |  v1.1 悬浮窗常驻/识别修复  |  v1.2 多空填空修复 + 答案检测  |  v1.2.1 Qwen 预设扩充  |  v1.3.0 交卷后自动跳转下一章节（可开关）  |  v1.3.1 总开关（一键暂停全部功能）  |  v1.3.2 总开关滑动样式 + 悬浮面板开关 + 学习通作业/考试填空题回填修复（UEditor/第N空结构）  |  v1.3.3 学习通 UEditor 桥接修复（事件冒泡 + 隐藏输入框同步 + 触发自动保存）  |  v1.3.4 悬浮窗重复弹出修复（多框架/扩展重载残留，每标签页只保留一个面板）  |  v1.3.5 解析容错（截断数组修复 + 键值映射 + 重试自动抬高 max_tokens）  |  v1.3.6 HTML 误返回识别（API 地址填成网站时自动补 /v1 重试并给出明确提示）  |  v1.3.7 悬浮窗不显示修复（仲裁前探活清理死框架、隐藏 iframe 不再抢归属）
+- 版本历史：v1.0 基础答题  |  v1.1 悬浮窗常驻/识别修复  |  v1.2 多空填空修复 + 答案检测  |  v1.2.1 Qwen 预设扩充  |  v1.3.0 交卷后自动跳转下一章节（可开关）  |  v1.3.1 总开关（一键暂停全部功能）  |  v1.3.2 总开关滑动样式 + 悬浮面板开关 + 学习通作业/考试填空题回填修复（UEditor/第N空结构）  |  v1.3.3 学习通 UEditor 桥接修复（事件冒泡 + 隐藏输入框同步 + 触发自动保存）  |  v1.3.4 悬浮窗重复弹出修复（多框架/扩展重载残留，每标签页只保留一个面板）  |  v1.3.5 解析容错（截断数组修复 + 键值映射 + 重试自动抬高 max_tokens）  |  v1.3.6 HTML 误返回识别（API 地址填成网站时自动补 /v1 重试并给出明确提示）  |  v1.3.7 悬浮窗不显示修复（仲裁前探活清理死框架、隐藏 iframe 不再抢归属）  |  v1.4.0 网页智能显示与一键屏蔽/撤销（⊘、已屏蔽网站管理） + OpenAI 兼容 / Anthropic Claude 双协议 + 模型探测与下拉选择
 
 ---
 

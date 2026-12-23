@@ -14,6 +14,14 @@
     cfg.temperature = Math.min(2, Math.max(0, parseFloat(cfg.temperature) || 0));
     cfg.minConfidence = Math.min(1, Math.max(0, parseFloat(cfg.minConfidence) || 0));
     cfg.baseUrl = String(cfg.baseUrl || '').trim().replace(/\/+$/, '');
+    // 屏蔽站点只保留主机名：容忍导入/手改时带的协议、路径、端口与 www. 前缀
+    cfg.blockedSites = Array.isArray(cfg.blockedSites) ? [...new Set(cfg.blockedSites
+      .map(s => String(s || '').trim().toLowerCase()
+        .replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/)[0].replace(/:\d+$/, '').replace(/^www\./, ''))
+      .filter(s => /^[a-z0-9.-]+$/.test(s)))] : [];
+    cfg.modelList = Array.isArray(cfg.modelList) ? [...new Set(cfg.modelList.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 500) : [];
+    cfg.smartShow = cfg.smartShow !== false;
+    cfg.blockHint = cfg.blockHint !== false;
     return cfg;
   };
 

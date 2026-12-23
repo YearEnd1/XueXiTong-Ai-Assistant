@@ -34,5 +34,12 @@ button.primary:hover { background: #1d4ed8; }
 .out.ok { color: #16a34a; }
 .out.err { color: #dc2626; }
 .hint { font-size: 11px; color: #94a3b8; line-height: 1.6; margin: 10px 0 0; }
+.modelbar { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.modelbar button { padding: 6px 14px; }
+.subhead { font-size: 12px; color: #475569; font-weight: 600; margin: 4px 0 6px; }
+.site-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.site-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; }
+.site-list li code { font-size: 12px; }
+.site-list li button { padding: 4px 10px; font-size: 12px; }
 footer { text-align: center; font-size: 11px; color: #94a3b8; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }

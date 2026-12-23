@@ -17,19 +17,20 @@
       <div class="grid2">
         <label>接口协议
           <select id="provider">
-            <option value="openai">OpenAI 兼容（/chat/completions）</option>
-            <option value="anthropic">Anthropic（/v1/messages）</option>
+            <option value="openai">OpenAI 协议（OpenAI / DeepSeek / 通义 / 第三方网关等兼容接口）</option>
+            <option value="anthropic">Claude 协议（Anthropic /v1/messages）</option>
             <option value="zen">免密网关 Zen（opencode.ai 公开车道）</option>
             <option value="kilo">免密网关 Kilo（api.kilo.ai 免费池）</option>
             <option value="workbuddy">WorkBuddy（腾讯 Copilot，需登录令牌）</option>
           </select>
         </label>
-        <label>模型选择
-          <select id="modelPreset"><option value="">自定义（手动输入模型名）</option></select>
+        <label>模型（下拉选择，无需手动输入）
+          <select id="model"><option value="">请先点击下方「探测模型」</option></select>
         </label>
-        <label>模型名称
-          <input id="model" placeholder="deepseek-chat / gpt-4o-mini / glm-4-flash">
-        </label>
+        <div class="modelbar">
+          <button id="probeModels" class="ghost" type="button">探测模型</button>
+          <span id="probeOut" class="out"></span>
+        </div>
         <label class="wide">API 地址（Base URL）
           <input id="baseUrl" placeholder="https://api.deepseek.com/v1">
         </label>
@@ -63,7 +64,7 @@
         <button id="grantHost" class="ghost">申请 API 站点访问权限</button>
         <span id="testOut" class="out"></span>
       </div>
-      <p class="hint">说明：模型接口域名需获得访问权限（扩展不能随意跨域请求）。保存或点击上方申请按钮后按提示授权即可，常见服务：DeepSeek、OpenAI、智谱、通义、Kimi、SiliconFlow、Ollama、one-api 中转等。</p>
+      <p class="hint">说明：接口协议支持 OpenAI 兼容（/chat/completions，适用于 DeepSeek、OpenAI、通义、SiliconFlow、Ollama、one-api 中转等）与 Claude（Anthropic /v1/messages）。选好协议并填好 Base URL / API Key 后，点「探测模型」可从该网关的 /models 接口拉取模型列表并填入上方下拉框，不再手动输入模型名；探测失败时仍可从内置预设中选择。模型接口域名需获得访问权限（扩展不能随意跨域请求），点「申请 API 站点访问权限」按提示授权即可。</p>
     </section>
 
     <section>
@@ -88,6 +89,17 @@
           <input id="minConfidence" type="number" step="0.05" min="0" max="1">
         </label>
       </div>
+    </section>
+
+    <section>
+      <h2>悬浮窗与网页屏蔽</h2>
+      <div class="checks">
+        <label><input type="checkbox" id="smartShow"> 智能显示：仅学习通域名或识别到题目的页面自动弹出悬浮窗（其它网站不弹）</label>
+        <label><input type="checkbox" id="blockHint"> 在悬浮窗点「⊘」屏蔽站点后，显示可撤销提示条（7 秒内可点「撤销」）</label>
+      </div>
+      <div class="subhead">已屏蔽的网站（这些网站不再自动弹出悬浮窗）</div>
+      <ul id="blockedList" class="site-list"></ul>
+      <p id="blockedEmpty" class="hint">暂无屏蔽站点。在任意网页悬浮窗右上角点「⊘」即可屏蔽该网站。</p>
     </section>
 
     <section>

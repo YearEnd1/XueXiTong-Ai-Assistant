@@ -3,7 +3,7 @@
 import '../common/constants.js';
 import '../common/util.js';
 import '../common/store.js';
-import { callOpenAI, callAnthropic, callOpenCodeZen, callKilo, callWorkBuddy, extractText, parseAnswerPayload, compareAnswer } from './adapters.js';
+import { callOpenAI, callAnthropic, callOpenCodeZen, callKilo, callWorkBuddy, probeModels, extractText, parseAnswerPayload, compareAnswer } from './adapters.js';
 
 const CQ = globalThis.CQ;
 const U = CQ.util;
@@ -50,6 +50,7 @@ async function handle(type, msg, sender) {
     }
     case CQ.MSG.ANSWER: return answerBatch(msg.questions || []);
     case CQ.MSG.TEST_CONNECTION: return testConnection(msg.config);
+    case CQ.MSG.PROBE_MODELS: return probeModels(CQ.store.normalize(msg.config));
     case CQ.MSG.CACHE_GET: return { ok: true, hits: await cacheGet(msg.keys || []) };
     case CQ.MSG.CACHE_SET: await cacheSet(msg.entries || []); return { ok: true };
     case CQ.MSG.CACHE_CLEAR: await chrome.storage.local.remove(CQ.CACHE_KEY); return { ok: true };

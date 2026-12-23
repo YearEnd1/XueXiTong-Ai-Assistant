@@ -7,7 +7,7 @@
   if (CQ.__constantsLoaded) return;
   CQ.__constantsLoaded = true;
 
-  CQ.VERSION = '1.3.7';
+  CQ.VERSION = '1.4.0';
   CQ.NS = 'cq-ai-answer';
 
   CQ.MSG = {
@@ -17,6 +17,7 @@
     REPORT: 'cq:report',
     TAB_STATUS: 'cq:tab-status',
     TEST_CONNECTION: 'cq:test-connection',
+    PROBE_MODELS: 'cq:probe-models',
     CACHE_GET: 'cq:cache-get',
     CACHE_SET: 'cq:cache-set',
     CACHE_CLEAR: 'cq:cache-clear',
@@ -128,6 +129,10 @@
     enableCache: true,                         // 题目-答案本地缓存
     includeImages: false,                      // 将题干图片发给支持视觉的模型
     verifyAnswers: false,                       // 答案检测：首次回答后独立核验，不一致的题单独重答（API 用量增加）
+    smartShow: true,                           // 智能显示：仅学习通域名或识别到题目的页面自动弹出悬浮窗（其它网站不弹）
+    blockedSites: [],                          // 已屏蔽悬浮窗的网站（站点主机名，去 www.，同时覆盖其子域名）
+    blockHint: true,                           // 屏蔽站点后显示可撤销提示条
+    modelList: [],                             // 最近一次「探测模型」得到的模型 id 列表（供下拉框选择）
     uiCollapsed: false,
     uiPos: null
   };

@@ -413,3 +413,63 @@ function splitAnswerString(s) {
   if (/^[A-Ha-h]{2,}$/.test(t)) return t.toUpperCase().split('');
   return t.split(/[、,，;；\s/]+/).map(x => x.trim()).filter(Boolean);
 }
+
+/* 模型探测：按 provider 调用各家的模型列表接口，返回模型 id 数组 */
+export async function probeModels(cfg) {
+  const provider = cfg.provider || 'openai';
+  if (provider === 'workbuddy') {
+    const ids = (globalThis.CQ.MODEL_PRESETS || []).filter(p => p.provider === 'workbuddy').map(p => p.name);
+    return { ok: true, models: ids, note: 'WorkBuddy 无公开模型列表接口，显示内置清单' };
+  }
+  const trimBase = (b, d) => String(b || d || '').trim().replace(/\/+$/, '');
+  const headers = { 'Accept': 'application/json', ...parseExtraHeaders(cfg.extraHeaders) };
+  const key = String(cfg.apiKey || '').trim();
+  let url = '';
+  if (provider === 'anthropic') {
+    const base = trimBase(cfg.baseUrl, 'https://api.anthropic.com/v1');
+    url = (/\/v\d+$/i.test(base) ? base : base + '/v1') + '/models';
+    if (key) headers['x-api-key'] = key;
+    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
+  } else if (provider === 'zen') {
+    const base = trimBase(cfg.baseUrl, 'https://opencode.ai/zen/v1');
+    url = (/\/v\d+$/i.test(base) ? base : base + '/v1') + '/models';
+    headers['Authorization'] = 'Bearer ' + (key || 'public');
+    headers['User-Agent'] = 'opencode/1.18.31';
+    headers['x-opencode-client'] = 'desktop';
+  } else if (provider === 'kilo') {
+    const base = trimBase(cfg.baseUrl, 'https://api.kilo.ai/api/gateway');
+    url = base + '/models';
+    if (key) headers['Authorization'] = 'Bearer ' + key;
+  } else {
+    const base = trimBase(cfg.baseUrl, '');
+    if (!base) return { ok: false, error: '请先填写 API 地址（Base URL）' };
+    url = (/\/v\d+[a-z]*$/i.test(base) ? base : base + '/v1') + '/models';
+    if (key) headers['Authorization'] = 'Bearer ' + key;
+  }
+  if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'API 地址不是合法 URL：' + cfg.baseUrl };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const resp = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+    clearTimeout(timer);
+    const text = await resp.text();
+    if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status + '：' + text.slice(0, 300) };
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) { return { ok: false, error: '模型列表不是 JSON：' + text.slice(0, 200) }; }
+    const arr = Array.isArray(json) ? json : (json.data || json.models || json.list || []);
+    const ids = [];
+    const free = [];
+    for (const it of arr) {
+      const id = typeof it === 'string' ? it : (it && (it.id || it.name || it.model));
+      if (!id) continue;
+      ids.push(String(id));
+      if (it && typeof it === 'object' && (it.isFree === true || it.free === true)) free.push(String(id));
+    }
+    if (!ids.length) return { ok: false, error: '接口返回里没有找到模型 id（共 ' + arr.length + ' 项）' };
+    return { ok: true, models: ids, free, note: '探测到 ' + ids.length + ' 个模型' };
+  } catch (e) {
+    clearTimeout(timer);
+    return { ok: false, error: '请求失败：' + ((e && e.message) || e) + '（请先在设置页「申请 API 站点访问权限」授权该域名）' };
+  }
+}

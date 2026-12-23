@@ -94,6 +94,7 @@
   <div class="head" data-head>
     <span></span><span class="title">学习通 AI 答题助手</span>
     <span class="pill" data-pill>待识别</span>
+    <button title="屏蔽本站（以后不再弹出悬浮窗）" data-cmd="block" data-block>⊘</button>
     <button title="折叠/展开" data-min>−</button>
     <button title="关闭（刷新页面恢复）" data-close>×</button>
   </div>
@@ -118,6 +119,7 @@
       status: card.querySelector('[data-status]'), stats: card.querySelector('[data-stats]'),
       results: card.querySelector('[data-results]'), foot: card.querySelector('[data-foot]'),
       min: card.querySelector('[data-min]'), close: card.querySelector('[data-close]'),
+      block: card.querySelector('[data-block]'),
       master: card.querySelector('[data-master]')
     };
 
@@ -138,7 +140,7 @@
     // 拖动
     let dragging = null;
     els.head.addEventListener('pointerdown', e => {
-      if (e.target === els.min || e.target === els.close) return;
+      if (e.target === els.min || e.target === els.close || e.target === els.block) return;
       dragging = { dx: e.clientX - host.getBoundingClientRect().left, dy: e.clientY - host.getBoundingClientRect().top };
       els.head.setPointerCapture(e.pointerId);
     });
@@ -247,21 +249,38 @@
 
   /* ---------- 轻提示 ---------- */
   let toastHost = null, toastTimer = null;
-  P.toast = function (text, tone) {
+  P.toast = function (text, tone, action) {
     if (!toastHost) {
       toastHost = document.createElement('div');
       toastHost.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:2147483001;';
       document.body.appendChild(toastHost);
-      toastHost.attachShadow({ mode: 'open' }).innerHTML = `<style>
-        div { font-family:"Microsoft YaHei",system-ui,sans-serif; font-size:13px; padding:8px 16px;
-          border-radius:8px; background:${tone === 'err' ? '#dc2626' : '#166534'}; color:#fff;
-          box-shadow:0 4px 16px rgba(0,0,0,.25); white-space:nowrap; max-width:80vw; overflow:hidden; text-overflow:ellipsis; }
-      </style><div></div>`;
+      toastHost.attachShadow({ mode: 'open' }).innerHTML = '<style>' +
+        '.wrap { display:flex; align-items:center; gap:10px; font-family:"Microsoft YaHei",system-ui,sans-serif; font-size:13px; padding:8px 14px;' +
+        ' border-radius:8px; background:#166534; color:#fff; box-shadow:0 4px 16px rgba(0,0,0,.25); white-space:nowrap; max-width:80vw; }' +
+        '.msg { overflow:hidden; text-overflow:ellipsis; }' +
+        'button { border:0; background:rgba(255,255,255,.22); color:#fff; font-size:12px; padding:3px 10px; border-radius:6px; cursor:pointer; }' +
+        'button:hover { background:rgba(255,255,255,.36); }' +
+        '</style><div class="wrap"><span class="msg"></span><button class="act" hidden></button></div>';
     }
-    const box = toastHost.shadowRoot.querySelector('div');
+    const box = toastHost.shadowRoot.querySelector('.wrap');
+    const msg = toastHost.shadowRoot.querySelector('.msg');
+    const btn = toastHost.shadowRoot.querySelector('.act');
     box.style.background = tone === 'err' ? '#dc2626' : (tone === 'busy' ? '#b45309' : '#166534');
-    box.textContent = text;
+    msg.textContent = text;
+    if (action && action.label) {
+      btn.hidden = false;
+      btn.textContent = action.label;
+      btn.onclick = () => {
+        clearTimeout(toastTimer);
+        if (toastHost) toastHost.remove();
+        toastHost = null;
+        try { if (action.fn) action.fn(); } catch (e) { /* ignore */ }
+      };
+    } else {
+      btn.hidden = true;
+      btn.onclick = null;
+    }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { if (toastHost) toastHost.remove(); toastHost = null; }, 2600);
+    toastTimer = setTimeout(() => { if (toastHost) toastHost.remove(); toastHost = null; }, action ? 7000 : 2600);
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

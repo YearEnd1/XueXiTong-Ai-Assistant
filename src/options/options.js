@@ -109,7 +109,7 @@ function populateModelOptions() {
   if (!sel.options.length) {
     const opt = document.createElement('option');
     opt.value = '';
-    opt.textContent = '请先点击下方「探测模型」';
+    opt.textContent = '请先点击「探测模型」';
     sel.appendChild(opt);
   }
   sel.value = cur && seen.has(cur) ? cur : (sel.options[0] ? sel.options[0].value : '');

@@ -8,7 +8,7 @@
 <body>
   <div class="wrap">
     <header>
-      <h1> 学习通 AI 自动答题助手  设置</h1>
+      <h1>学习通 AI 自动答题助手 · 设置</h1>
       <p>配置模型 API 与答题行为。设置自动保存；API Key 仅保存在本机浏览器。</p>
     </header>
 
@@ -17,7 +17,7 @@
       <div class="grid2">
         <label>接口协议
           <select id="provider">
-            <option value="openai">OpenAI 协议（OpenAI / DeepSeek / 通义 / 第三方网关等兼容接口）</option>
+            <option value="openai">OpenAI 协议（OpenAI 兼容 / 第三方网关）</option>
             <option value="anthropic">Claude 协议（Anthropic /v1/messages）</option>
             <option value="zen">免密网关 Zen（opencode.ai 公开车道）</option>
             <option value="kilo">免密网关 Kilo（api.kilo.ai 免费池）</option>
@@ -25,12 +25,12 @@
           </select>
         </label>
         <label>模型（下拉选择，无需手动输入）
-          <select id="model"><option value="">请先点击下方「探测模型」</option></select>
-        </label>
-        <div class="modelbar">
-          <button id="probeModels" class="ghost" type="button">探测模型</button>
+          <div class="rowflex">
+            <select id="model"><option value="">请先点击「探测模型」</option></select>
+            <button id="probeModels" class="ghost" type="button">探测模型</button>
+          </div>
           <span id="probeOut" class="out"></span>
-        </div>
+        </label>
         <label class="wide">API 地址（Base URL）
           <input id="baseUrl" placeholder="https://api.deepseek.com/v1">
         </label>
@@ -53,7 +53,7 @@
           <input id="batchSize" type="number" min="1" max="20">
         </label>
       </div>
-      <label class="wide">附加请求头（每行一条，如 <code>X-Token: abc</code>，用于自定义网关鉴权）
+      <label class="wide"><span>附加请求头（每行一条，如 <code>X-Token: abc</code>，用于自定义网关鉴权）</span>
         <textarea id="extraHeaders" rows="2" placeholder="Authorization: Bearer xxx"></textarea>
       </label>
       <label class="wide">自定义系统提示词（留空使用内置提示词，需保证只输出 JSON 数组的约束仍在）

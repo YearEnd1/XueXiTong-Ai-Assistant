@@ -48,7 +48,7 @@ async function handle(type, msg, sender) {
       const cfg = await CQ.store.set(msg.config);
       return { ok: true, config: cfg };
     }
-    case CQ.MSG.ANSWER: return answerBatch(msg.questions || []);
+    case CQ.MSG.ANSWER: return answerBatch(msg.questions || [], { retry: !!msg.retry });
     case CQ.MSG.TEST_CONNECTION: return testConnection(msg.config);
     case CQ.MSG.PROBE_MODELS: return probeModels(CQ.store.normalize(msg.config));
     case CQ.MSG.CACHE_GET: return { ok: true, hits: await cacheGet(msg.keys || []) };
@@ -195,7 +195,8 @@ async function updateBadge(tabId, t) {
 }
 
 /* ---------- 模型调用 ---------- */
-async function answerBatch(questions) {
+async function answerBatch(questions, opts) {
+  const retry = !!(opts && opts.retry);
   const cfg = await CQ.store.get();
   const freeLane = cfg.provider === 'zen' || cfg.provider === 'kilo';
   if (!cfg.apiKey && !freeLane && !String(cfg.extraHeaders || '').match(/authorization/i)) {
@@ -205,10 +206,11 @@ async function answerBatch(questions) {
 
   const sys = (cfg.systemPrompt && cfg.systemPrompt.trim()) ? cfg.systemPrompt.trim() : CQ.PROMPT.system;
   const user = CQ.PROMPT.userPrefix.replace('{count}', String(questions.length)) + JSON.stringify(questions);
+  const askUser = retry ? (user + '\n' + CQ.PROMPT.retryBest) : user;
 
   // 缓存命中
   const keys = questions.map(q => ({ q, key: CQ.store.cacheKeyOf(q) }));
-  const hits = cfg.enableCache ? await cacheGet(keys.map(k => k.key)) : {};
+  const hits = cfg.enableCache && !retry ? await cacheGet(keys.map(k => k.key)) : {};
   const map = {};
   const miss = [];
   for (const { q, key } of keys) {
@@ -221,7 +223,7 @@ async function answerBatch(questions) {
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
   let resp;
   try {
-    resp = await callProvider(cfg, sys, user, miss, controller.signal);
+    resp = await callProvider(cfg, sys, askUser, miss, controller.signal);
   } catch (e) {
     clearTimeout(timer);
     return { ok: false, error: '网络请求失败：' + (e && e.message ? e.message : e) };
@@ -243,7 +245,7 @@ async function answerBatch(questions) {
         try {
           const ac = new AbortController();
           const at = setTimeout(() => ac.abort(), cfg.timeoutMs);
-          const r4 = await callProvider({ ...cfg, baseUrl: alt }, sys, user, miss, ac.signal);
+          const r4 = await callProvider({ ...cfg, baseUrl: alt }, sys, askUser, miss, ac.signal);
           clearTimeout(at);
           if (r4.ok) {
             const o4 = await extractText(r4, cfg.provider);
@@ -280,7 +282,7 @@ async function answerBatch(questions) {
     const CHUNK = 2;
     for (let i = 0; i < miss.length; i += CHUNK) {
       const part = miss.slice(i, i + CHUNK);
-      const partUser = CQ.PROMPT.userPrefix.replace('{count}', String(part.length)) + JSON.stringify(part);
+      const partUser = CQ.PROMPT.userPrefix.replace('{count}', String(part.length)) + JSON.stringify(part) + (retry ? '\n' + CQ.PROMPT.retryBest : '');
       const label = '第' + part[0].index + (part.length > 1 ? '-' + part[part.length - 1].index : '') + '题';
       try {
         const cc = new AbortController();
@@ -318,7 +320,7 @@ async function answerBatch(questions) {
 
   // 答案检测（v1.2.0）：对首次回答做一次独立核验；不一致的题单独重答
   let verifyStat = null;
-  if (cfg.verifyAnswers && miss.length) {
+  if (cfg.verifyAnswers && miss.length && !retry) {
     verifyStat = { consistent: 0, rewritten: 0, failed: 0 };
     let verifyMap = null;
     try {
@@ -382,7 +384,7 @@ async function answerBatch(questions) {
   }
 
   // 写回缓存
-  if (cfg.enableCache) {
+  if (cfg.enableCache && !retry) {
     const entries = [];
     for (const { q, key } of keys) {
       const v = map[q.index]; // 答案检测后：以最终答案为准写缓存

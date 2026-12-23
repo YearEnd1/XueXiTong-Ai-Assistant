@@ -13,18 +13,18 @@
     for (const q of questions) {
       const v = map.get(q.index);
       if (!v || !v.answer || !v.answer.length) {
-        res.skipped.push({ index: q.index, type: q.type, reason: '模型未给出答案' });
+        res.skipped.push({ index: q.index, type: q.type, reason: '模型未给出答案', canRetry: true });
         continue;
       }
-      if (typeof v.confidence === 'number' && v.confidence < (cfg.minConfidence || 0)) {
-        res.skipped.push({ index: q.index, type: q.type, answer: v.answer, reason: '置信度 ' + v.confidence.toFixed(2) + ' 低于阈值' });
+      if (typeof v.confidence === 'number' && v.confidence < (cfg.minConfidence || 0) && !v.retryBest) {
+        res.skipped.push({ index: q.index, type: q.type, answer: v.answer, confidence: v.confidence, lowConf: true, canRetry: true, reason: '置信度 ' + v.confidence.toFixed(2) + ' 低于阈值 ' + Number(cfg.minConfidence || 0).toFixed(2) + '，未填写' });
         continue;
       }
       let ok = false;
       try { ok = fillQuestion(q, v.answer); } catch (e) { ok = false; }
       (ok ? res.applied : res.failed).push({
         index: q.index, type: q.type, answer: v.answer,
-        confidence: v.confidence, reason: v.reason || ''
+        confidence: v.confidence, reason: v.reason || '', canRetry: true
       });
     }
     F.lastResult = res;

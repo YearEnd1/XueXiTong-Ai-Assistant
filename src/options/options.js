@@ -8,7 +8,7 @@ const send = m => chrome.runtime.sendMessage(m);
 
 const TEXT_FIELDS = ['provider', 'model', 'baseUrl', 'apiKey', 'extraHeaders', 'systemPrompt'];
 const NUM_FIELDS = ['temperature', 'maxTokens', 'timeoutMs', 'batchSize', 'requestDelayMs', 'minConfidence'];
-const BOOL_FIELDS = ['masterEnabled', 'autoDetect', 'autoAnswer', 'previewFirst', 'enableCache', 'verifyAnswers', 'includeImages', 'autoSubmit', 'autoNext', 'smartShow', 'blockHint'];
+const BOOL_FIELDS = ['masterEnabled', 'autoDetect', 'autoAnswer', 'previewFirst', 'enableCache', 'verifyAnswers', 'includeImages', 'autoSubmit', 'autoNext', 'smartShow', 'blockHint', 'unlockPaste'];
 
 const PROVIDER_ORDER = ['openai', 'anthropic', 'zen', 'kilo', 'workbuddy'];
 const PROVIDER_LABELS = {

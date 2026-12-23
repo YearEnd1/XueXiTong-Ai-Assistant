@@ -9,7 +9,8 @@
   const U = CQ.util;
   const state = {
     cfg: null, scan: null, det: null, map: new Map(),
-    answering: false, autoSig: null, panelMounted: false, panelClosed: false
+    answering: false, autoSig: null, panelMounted: false, panelClosed: false,
+    lastRes: null, lastWasApply: false
   };
 
   const isTop = root.top === root; // 仅顶层窗口常驻悬浮窗
@@ -40,7 +41,7 @@
   }
 
   // toast 只在挂载了面板的窗口显示（顶层，或识别到题目的子框架）
-  function toast(text, tone) { if (state.panelMounted) CQ.panel.toast(text, tone); }
+  function toast(text, tone, action) { if (state.panelMounted) CQ.panel.toast(text, tone, action); }
 
   boot();
 
@@ -59,6 +60,7 @@
   async function start() {
     if (started) return;
     started = true;
+    applyPasteUnlock();
     let det = { isAnswerPage: false, kind: '未知页面' };
     try { det = CQ.extractor.detectPage(document); } catch (e) { /* 识别异常也保留面板 */ }
     state.det = det;
@@ -84,6 +86,7 @@
   function onStorageChanged(changes, area) {
     if (area !== 'local' || !changes.cqConfig) return;
     state.cfg = CQ.store.normalize(changes.cqConfig.newValue);
+    applyPasteUnlock();
     if (isBlockedSite()) { if (state.panelMounted) unmountPanel(); return; }
     if (!started) { start(); return; }
     if (state.panelMounted) updateUi();
@@ -159,6 +162,7 @@
   }
 
   function updateUi() {
+    if (CQ.panel.setPasteUnlocked) CQ.panel.setPasteUnlocked(!isBlockedSite() && !!state.cfg && state.cfg.unlockPaste !== false);
     const qs = state.scan ? state.scan.questions : [];
     if (!qs.length) {
       CQ.panel.setStatus('未识别到题目，点击识别重试', '');
@@ -186,12 +190,43 @@
     CQ.panel.on('clear', () => {
       CQ.filler.clear(state.scan ? state.scan.questions : []);
       state.map = new Map();
+      state.lastRes = null;
+      state.lastWasApply = false;
       CQ.panel.showResults(null);
       CQ.panel.setStatus('已清空答案，点击AI 答题重新生成', '');
       toast('已清空');
     });
     CQ.panel.on('submit', () => submitFlow());
     CQ.panel.on('block', () => blockSite());
+    CQ.panel.on('retry', idxs => retryFlow(idxs));
+    CQ.panel.on('paste', () => togglePasteUnlock());
+  }
+
+  /* ---------- 粘贴解锁（默认自动解除网页对粘贴的限制；可在悬浮窗点「粘贴」临时开关） ---------- */
+  function applyPasteUnlock() {
+    try {
+      const on = !isBlockedSite() && !!state.cfg && state.cfg.unlockPaste !== false;
+      if (CQ.pasteUnlock) CQ.pasteUnlock.setEnabled(on);
+      if (state.panelMounted) CQ.panel.setPasteUnlocked(on);
+    } catch (e) { /* ignore */ }
+  }
+
+  async function togglePasteUnlock() {
+    try {
+      const cur = await CQ.store.get();
+      const on = !(cur.unlockPaste !== false);
+      const next = { ...cur, unlockPaste: on };
+      state.cfg = await CQ.store.set(next);
+      applyPasteUnlock();
+      updateUi();
+      toast(on ? '已开启粘贴解锁：网页输入框/编辑器可直接粘贴' : '已关闭粘贴解锁');
+    } catch (e) { /* ignore */ }
+  }
+
+  function renderResults(res, applied) {
+    state.lastRes = res || null;
+    state.lastWasApply = !!applied;
+    CQ.panel.showResults(res, state.map);
   }
 
   /* ---------- 屏蔽本站（不再自动弹出悬浮窗，可在设置中心取消，或立即撤销） ---------- */
@@ -203,6 +238,7 @@
     const next = { ...cur, blockedSites: [...(cur.blockedSites || []), key] };
     state.cfg = next;
     CQ.store.set(next);
+    applyPasteUnlock();
     unmountPanel();
     if (next.blockHint !== false) {
       CQ.panel.toast('已屏蔽 ' + key + '：以后不再弹出悬浮窗（可在设置中心取消屏蔽）', '', {
@@ -217,6 +253,7 @@
       const cur = await CQ.store.get();
       const next = { ...cur, blockedSites: (cur.blockedSites || []).filter(s => s !== key) };
       state.cfg = await CQ.store.set(next);
+      applyPasteUnlock();
       if (!isBlockedSite() && siteAllowed()) mountPanel();
     } catch (e) { /* ignore */ }
   }
@@ -286,11 +323,13 @@
 
     if (state.cfg.previewFirst) {
       const res = buildPreview(qs);
-      CQ.panel.showResults(res, state.map);
-      CQ.panel.setStatus(`已生成 ${got}/${qs.length} 题答案，核对后点应用填写`, 'ok');
+      renderResults(res, false);
+      const low = res.skipped.filter(it => it.lowConf).length;
+      CQ.panel.setStatus(low ? `已生成 ${got}/${qs.length} 题答案，${low} 题置信度过低未填写，可点「重试」` : `已生成 ${got}/${qs.length} 题答案，核对后点应用填写`, 'ok');
       const vTxt = verifyTot ? `  检测 一致${verifyTot.consistent} 重答${verifyTot.rewritten}${verifyTot.failed ? ' 失败' + verifyTot.failed : ''}` : '';
       CQ.panel.setFoot(`模型 ${state.cfg.model}  未生成 ${missing} 题  失败 ${failRounds} 轮${vTxt}`);
-      toast(`已生成 ${got}/${qs.length} 题答案`);
+      if (low) toast(`有 ${low} 题置信度过低未填写，点「重试」让 AI 输出最可能答案`, '', { label: '重试', fn: () => retryFlow() });
+      else toast(`已生成 ${got}/${qs.length} 题答案`);
     } else {
       applyFlow();
     }
@@ -299,14 +338,15 @@
 
   function buildPreview(qs) {
     const pending = [], skipped = [], failed = [];
+    const thr = Number(state.cfg.minConfidence || 0);
     for (const q of qs) {
       const v = state.map.get(q.index);
       if (!v || !v.answer || !v.answer.length) {
-        skipped.push({ index: q.index, type: q.type, reason2: '模型未给出答案' });
-      } else if (typeof v.confidence === 'number' && v.confidence < (state.cfg.minConfidence || 0)) {
-        skipped.push({ index: q.index, type: q.type, answer: v.answer, confidence: v.confidence, reason: v.reason, reason2: '置信度低于阈值' });
+        skipped.push({ index: q.index, type: q.type, reason2: '模型未给出答案', canRetry: true });
+      } else if (typeof v.confidence === 'number' && v.confidence < thr && !v.retryBest) {
+        skipped.push({ index: q.index, type: q.type, answer: v.answer, confidence: v.confidence, reason: v.reason, reason2: '置信度 ' + v.confidence.toFixed(2) + ' 低于阈值 ' + thr.toFixed(2) + '，未填写', lowConf: true, canRetry: true });
       } else {
-        pending.push({ index: q.index, type: q.type, answer: v.answer, confidence: v.confidence, reason: v.reason, reason2: v.reason2 });
+        pending.push({ index: q.index, type: q.type, answer: v.answer, confidence: v.confidence, reason: v.reason, reason2: v.retryBest ? ('已重试：采用最可能答案' + (v.reason ? '（' + v.reason + '）' : '')) : v.reason2 });
       }
     }
     return { pending, skipped, failed, total: qs.length };
@@ -317,15 +357,107 @@
     if (!masterOn()) { toast('总开关已关闭，回填已暂停', 'err'); return; }
     const qs = state.scan.questions;
     const res = CQ.filler.apply(qs, state.map, state.cfg);
-    CQ.panel.showResults(res, state.map);
+    renderResults(res, true);
     const n = res.applied.length;
+    const low = res.skipped.filter(it => it.lowConf).length;
     const parts = [`已填写 ${n} 题`];
     if (res.skipped.length) parts.push(`跳过 ${res.skipped.length}`);
+    if (low) parts.push(`其中置信度过低 ${low} 题`);
     if (res.failed.length) parts.push(`失败 ${res.failed.length}`);
     CQ.panel.setStatus(parts.join('，'), n ? 'ok' : 'err');
-    toast(parts.join('，'));
+    if (low) toast(`${parts.join('，')}；可点「重试」让 AI 输出最可能答案`, '', { label: '重试', fn: () => retryFlow() });
+    else toast(parts.join('，'));
     report(null, state.scan, true);
     if (state.cfg.autoSubmit) setTimeout(() => submitFlow(true), 600);
+  }
+
+  /* ---------- 重试：对低置信度未填写 / 未生成 / 填写失败的题重新请求，采用模型给出的最可能答案 ---------- */
+  async function retryFlow(indices) {
+    if (state.answering) return;
+    if (isBlockedSite()) return;
+    if (!masterOn()) { toast('总开关已关闭，重试已暂停', 'err'); return; }
+    try {
+      state.cfg = await CQ.store.get();
+      const scan = CQ.extractor.scan(document);
+      state.scan = scan;
+      const qs = scan.questions;
+      if (!qs.length) { CQ.panel.setStatus('未识别到题目', 'err'); toast('未识别到题目，请确认处于答题页', 'err'); return; }
+      if (!state.cfg.apiKey && !/authorization/i.test(state.cfg.extraHeaders || '')) {
+        CQ.panel.setStatus('未配置 API Key', 'err');
+        toast('请先在设置中填写 API Key', 'err');
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.openOptionsPage) chrome.runtime.openOptionsPage();
+        return;
+      }
+      let want = null;
+      if (Array.isArray(indices) && indices.length) want = new Set(indices.map(Number));
+      let targets;
+      if (want) {
+        targets = qs.filter(q => want.has(q.index));
+      } else {
+        const bad = new Set();
+        const res = state.lastRes;
+        if (res) {
+          for (const it of (res.skipped || []).concat(res.failed || [])) bad.add(it.index);
+          for (const q of qs) {
+            const v = state.map.get(q.index);
+            if (!v || !v.answer || !v.answer.length) bad.add(q.index);
+          }
+        }
+        targets = (!res || !state.map.size) ? qs : qs.filter(q => bad.has(q.index));
+      }
+      if (!targets.length) { toast('没有需要重试的题目'); return; }
+      state.answering = true;
+      CQ.panel.setBusy(true);
+      const payload = targets.map(q => CQ.extractor.serialize(q));
+      const batches = U.chunk(payload, state.cfg.batchSize);
+      CQ.panel.setStatus(`正在重试 ${payload.length} 题，让 AI 输出最可能的答案`, 'busy');
+      let okCount = 0, failRounds = 0, lastErr = '';
+      for (let i = 0; i < batches.length; i++) {
+        if (i > 0) {
+          CQ.panel.setStatus(`重试中 ${i + 1}/${batches.length} 轮`, 'busy');
+          await U.sleep(state.cfg.requestDelayMs);
+        }
+        try {
+          const r = await U.safeSend({ type: CQ.MSG.ANSWER, questions: batches[i], retry: true });
+          if (!r || !r.ok) {
+            failRounds++;
+            lastErr = (r && r.error) || '未知错误';
+            toast(`重试第 ${i + 1} 轮失败：${lastErr}`, 'err');
+          } else if (r.map) {
+            for (const [k, v] of Object.entries(r.map)) {
+              if (!v || !Array.isArray(v.answer) || !v.answer.length) continue;
+              state.map.set(Number(k), Object.assign({}, v, { retryBest: true }));
+              okCount++;
+            }
+          }
+        } catch (e) {
+          failRounds++;
+          lastErr = (e && e.message) || String(e);
+          toast(`重试第 ${i + 1} 轮异常：${lastErr}`, 'err');
+        }
+      }
+      state.answering = false;
+      CQ.panel.setBusy(false);
+      if (!okCount) {
+        CQ.panel.setStatus('重试未获得答案：' + (lastErr || '模型未给出答案'), 'err');
+        report(null, state.scan, true);
+        return;
+      }
+      if (state.lastWasApply) {
+        applyFlow();
+      } else {
+        const res = buildPreview(qs);
+        renderResults(res, false);
+        CQ.panel.setStatus(`重试完成：已为 ${okCount} 题输出最可能答案，核对后点应用填写`, 'ok');
+        const lowLeft = res.skipped.filter(it => it.lowConf).length;
+        CQ.panel.setFoot(`模型 ${state.cfg.model}  重试 ${okCount}/${targets.length} 题` + (lowLeft ? `  仍低置信 ${lowLeft} 题` : '') + (failRounds ? `  失败 ${failRounds} 轮` : ''));
+        toast(`重试完成，已输出 ${okCount} 题最可能答案`);
+      }
+      report(null, state.scan, true);
+    } catch (e) {
+      state.answering = false;
+      try { CQ.panel.setBusy(false); CQ.panel.setStatus('重试失败：' + ((e && e.message) || e), 'err'); } catch (e2) { /* ignore */ }
+    }
   }
 
   function submitFlow(silent) {
@@ -431,6 +563,8 @@
         case 'clear':
           CQ.filler.clear(state.scan ? state.scan.questions : []);
           state.map = new Map();
+          state.lastRes = null;
+          state.lastWasApply = false;
           CQ.panel.showResults(null);
           break;
         case 'submit': submitFlow(); break;

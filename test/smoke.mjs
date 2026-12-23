@@ -152,5 +152,14 @@ ok('parse: numeric-key object mapping', (() => {
     ok('probe: workbuddy built-in list (no network)', pw.ok && pw.models.length >= 6 && pw.models.includes('wb-cn-deepseek-v4.1-flash'), JSON.stringify(pw));
   } finally { globalThis.fetch = realFetch; }
 }
+
+// 14. v1.5.0：粘贴解锁配置 + 重试提示词
+{
+  ok('version: 1.5.0', CQ.VERSION === '1.5.0');
+  ok('config: unlockPaste default on', CQ.DEFAULT_CONFIG.unlockPaste === true);
+  ok('normalize: unlockPaste false preserved', CQ.store.normalize({ unlockPaste: false }).unlockPaste === false);
+  ok('normalize: unlockPaste default on when omitted', CQ.store.normalize({ unlockPaste: undefined }).unlockPaste === true);
+  ok('prompt: retryBest asks for the most likely answer', typeof CQ.PROMPT.retryBest === 'string' && CQ.PROMPT.retryBest.includes('最可能的答案') && CQ.PROMPT.retryBest.includes('重试'));
+}
 console.log(failed ? `SMOKE FAILED: ${failed}` : 'SMOKE ALL PASS');
 process.exit(failed ? 1 : 0);

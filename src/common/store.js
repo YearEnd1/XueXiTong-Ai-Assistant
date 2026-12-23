@@ -22,6 +22,7 @@
     cfg.modelList = Array.isArray(cfg.modelList) ? [...new Set(cfg.modelList.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 500) : [];
     cfg.smartShow = cfg.smartShow !== false;
     cfg.blockHint = cfg.blockHint !== false;
+    cfg.unlockPaste = cfg.unlockPaste !== false;
     return cfg;
   };
 

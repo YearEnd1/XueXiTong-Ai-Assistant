@@ -33,13 +33,22 @@
 .status.err { color: #dc2626; }
 .status.ok { color: #16a34a; }
 .stats { margin-bottom: 6px; color: #64748b; }
-.results { max-height: 240px; overflow: auto; margin-bottom: 8px; border-top: 1px solid #e2e8f0; }
+.results { max-height: 240px; overflow: auto; margin-bottom: 8px; border-top: 1px solid #e2e8f0; user-select: text; -webkit-user-select: text; cursor: text; }
+.resbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 2px; color: #64748b; font-size: 11px; position: sticky; top: 0; background: #fff; z-index: 1; user-select: none; }
+.mini { border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 5px; cursor: pointer; font-size: 11px; line-height: 16px; padding: 0 6px; user-select: none; flex: 0 0 auto; }
+.mini:hover { background: #f1f5f9; }
 .row { padding: 5px 2px; border-bottom: 1px solid #f1f5f9; line-height: 1.5; }
+.row .main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px; min-width: 0; }
 .row .idx { display: inline-block; min-width: 20px; color: #2563eb; font-weight: 600; }
 .row .type { display: inline-block; background: #eff6ff; color: #2563eb; border-radius: 4px; padding: 0 4px; margin-right: 4px; font-size: 11px; }
 .row .ans { font-weight: 600; }
 .row .conf { color: #94a3b8; font-size: 11px; margin-left: 4px; }
 .row .why { color: #64748b; display: block; font-size: 11px; margin-top: 1px; }
+.row .why.hint { color: #b45309; }
+.row .acts { margin-left: auto; display: inline-flex; gap: 4px; flex: 0 0 auto; white-space: nowrap; padding-left: 4px; }
+.row .acts .mini[data-retry-idx] { color: #b45309; border-color: #fcd34d; }
+.row .acts .mini[data-retry-idx]:hover { background: #fffbeb; }
+pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microsoft YaHei", monospace; color: #334155; white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text; }
 .row.ok { border-left: 3px solid #16a34a; }
 .row.skip { border-left: 3px solid #94a3b8; color: #94a3b8; }
 .row.fail { border-left: 3px solid #dc2626; }
@@ -54,6 +63,7 @@
 .btns .primary:hover { background: #1d4ed8; }
 .btns .danger { color: #dc2626; border-color: #fecaca; }
 .btns .danger:hover { background: #fef2f2; }
+.btns button.on { background: #dcfce7; border-color: #86efac; color: #166534; }
 .btns button:disabled { opacity: .5; cursor: not-allowed; }
 .foot { margin-top: 8px; color: #94a3b8; font-size: 11px; border-top: 1px dashed #e2e8f0; padding-top: 6px; }
 .collapsed .body { display: none; }
@@ -68,7 +78,7 @@
 
   let host = null, shadow = null, els = {}, cfg = null;
   const handlers = new Map();
-  const state = { busy: false };
+  const state = { busy: false, res: null, rowAnswers: new Map(), plainView: false };
 
   function h(html) {
     const t = document.createElement('template');
@@ -106,9 +116,11 @@
     <div class="btns">
       <button data-cmd="rescan">识别</button>
       <button data-cmd="answer" class="primary">AI 答题</button>
+      <button data-cmd="retry" title="对置信度过低 / 未生成 / 填写失败的题重试，让 AI 输出最可能的答案">重试</button>
       <button data-cmd="apply">应用</button>
       <button data-cmd="clear">清空</button>
       <button data-cmd="submit" class="danger">交卷</button>
+      <button data-cmd="paste" data-paste title="解除网页对粘贴的限制">粘贴:关</button>
     </div>
     <div class="foot" data-foot></div>
   </div>
@@ -130,6 +142,7 @@
     }
     els.master.checked = cfg.masterEnabled !== false;
     els.close.textContent = '×';
+    P.setPasteUnlocked(cfg.unlockPaste !== false);
     if (cfg.uiCollapsed) {
       els.card.classList.add('collapsed');
       els.min.textContent = '+';
@@ -198,11 +211,31 @@
         if (fn) fn();
       });
     });
+    // 结果区：复制 / 整段剪贴板视图 / 单题重试（事件委托，结果重绘后仍有效）
+    els.results.addEventListener('click', e => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('[data-copy-all]')) { copyText(resultText(), '已复制全部结果'); return; }
+      const plainBtn = t.closest('[data-plain]');
+      if (plainBtn) { togglePlainView(); return; }
+      const copyBtn = t.closest('[data-copy-idx]');
+      if (copyBtn) {
+        const idx = String(copyBtn.getAttribute('data-copy-idx'));
+        copyText(state.rowAnswers.get(idx) || '', '已复制第 ' + idx + ' 题答案');
+        return;
+      }
+      const retryBtn = t.closest('[data-retry-idx]');
+      if (retryBtn) {
+        const idx = Number(retryBtn.getAttribute('data-retry-idx'));
+        const fn = handlers.get('retry');
+        if (fn) fn([idx]);
+      }
+    });
 
     document.body.appendChild(host);
   };
 
-  P.destroy = function () { if (host) { host.remove(); host = null; shadow = null; } };
+  P.destroy = function () { if (host) { host.remove(); host = null; shadow = null; } state.res = null; state.rowAnswers = new Map(); state.plainView = false; };
   P.mounted = function () { return !!(host && host.isConnected); };
 
   P.on = function (cmd, fn) { handlers.set(cmd, fn); };
@@ -220,27 +253,114 @@
 
   P.setBusy = function (busy) {
     state.busy = busy;
-    const b = els.card && els.card.querySelector('[data-cmd="answer"]');
-    if (b) b.disabled = busy;
+    if (!els.card) return;
+    els.card.querySelectorAll('[data-cmd="answer"], [data-cmd="retry"]').forEach(b => { b.disabled = busy; });
   };
 
   P.showResults = function (res, map) {
     if (!els.results) return;
+    state.res = res || null;
+    state.rowAnswers = new Map();
+    state.plainView = false;
     if (!res) { els.results.innerHTML = ''; return; }
     const rows = [];
-    for (const it of res.pending || []) rows.push(rowHtml(it, 'pend'));
-    for (const it of res.applied) rows.push(rowHtml(it, 'ok'));
-    for (const it of res.skipped) rows.push(rowHtml(it, 'skip'));
-    for (const it of res.failed) rows.push(rowHtml(it, 'fail'));
-    els.results.innerHTML = rows.join('') || '<div class="row">暂无结果</div>';
+    const add = (arr, tone) => {
+      for (const it of arr || []) {
+        if (it.answer && it.answer.length) state.rowAnswers.set(String(it.index), it.answer.join('、'));
+        rows.push(rowHtml(it, tone));
+      }
+    };
+    add(res.pending, 'pend');
+    add(res.applied, 'ok');
+    add(res.skipped, 'skip');
+    add(res.failed, 'fail');
+    const bar = '<div class="resbar"><span>输出结果 · 可拖动选中复制</span><span><button type="button" class="mini" data-plain title="以纯文本整段展示，方便手动全选复制">文本</button> <button type="button" class="mini" data-copy-all title="复制全部结果">复制全部</button></span></div>';
+    els.results.innerHTML = bar + (rows.join('') || '<div class="row">暂无结果</div>');
+  };
+
+  function resultText() {
+    const res = state.res;
+    if (!res) return '';
+    const lines = [];
+    const add = arr => {
+      for (const it of arr || []) {
+        const ans = (it.answer || []).join('、');
+        lines.push(it.index + '. ' + (ans || '（无答案）'));
+      }
+    };
+    add(res.pending); add(res.applied); add(res.skipped); add(res.failed);
+    return lines.join('\n');
+  }
+
+  function togglePlainView() {
+    if (!els.results || !state.res) return;
+    state.plainView = !state.plainView;
+    if (state.plainView) {
+      const txt = resultText();
+      const pre = document.createElement('pre');
+      pre.className = 'copy-plain';
+      pre.textContent = txt || '暂无结果';
+      const keep = els.results.firstElementChild; // resbar
+      els.results.innerHTML = '';
+      if (keep) els.results.appendChild(keep);
+      els.results.appendChild(pre);
+      const pb = els.results.querySelector('[data-plain]');
+      if (pb) pb.textContent = '列表';
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(pre);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (e) { /* ignore */ }
+    } else {
+      P.showResults(state.res, null);
+    }
+  }
+
+  function copyText(text, okMsg) {
+    if (!text) { P.toast('暂无可复制的内容', 'err'); return; }
+    const done = () => P.toast(okMsg || ('已复制 ' + text.length + ' 字'), 'ok');
+    const fail = () => P.toast('复制失败，请点「文本」手动全选复制', 'err');
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        (document.body || document.documentElement).appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const ok = document.execCommand && document.execCommand('copy');
+        ta.remove();
+        if (ok) done(); else fail();
+      } catch (e) { fail(); }
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else fallback();
+    } catch (e) { fallback(); }
+  }
+
+  P.setPasteUnlocked = function (on) {
+    if (!els.card) return;
+    const b = els.card.querySelector('[data-cmd="paste"]');
+    if (!b) return;
+    b.textContent = on ? '粘贴:开' : '粘贴:关';
+    b.classList.toggle('on', !!on);
+    b.title = on ? '已自动屏蔽网页的禁止粘贴限制（点击关闭）' : '点击开启：解除网页禁止粘贴限制';
   };
 
   function rowHtml(it, tone) {
     const ans = (it.answer || []).join('、') || '';
     const conf = typeof it.confidence === 'number' ? it.confidence.toFixed(2) : '';
-    const why = it.reason ? `<span class="why">${escapeHtml(it.reason)}</span>` : '';
-    const reason = it.reason2 ? `<span class="why">${escapeHtml(it.reason2)}</span>` : why;
-    return `<div class="row ${tone}"><span class="idx">${it.index}</span><span class="type">${escapeHtml(CQ.TYPE_LABELS[it.type] || it.type || '')}</span><span class="ans">${escapeHtml(ans)}</span>${conf ? `<span class="conf">${conf}</span>` : ''}${reason}</div>`;
+    const why = it.reason ? `<span class="why${it.lowConf ? ' hint' : ''}">${escapeHtml(it.reason)}</span>` : '';
+    const reason = it.reason2 ? `<span class="why${it.lowConf ? ' hint' : ''}">${escapeHtml(it.reason2)}</span>` : why;
+    const acts = [];
+    if (ans) acts.push(`<button type="button" class="mini" data-copy-idx="${it.index}" title="复制该题答案">复制</button>`);
+    if (it.canRetry) acts.push(`<button type="button" class="mini" data-retry-idx="${it.index}" title="让 AI 重试并输出最可能的答案">重试</button>`);
+    return `<div class="row ${tone}" data-row-idx="${it.index}"><div class="main"><span class="idx">${it.index}</span><span class="type">${escapeHtml(CQ.TYPE_LABELS[it.type] || it.type || '')}</span><span class="ans">${escapeHtml(ans)}</span>${conf ? `<span class="conf">${conf}</span>` : ''}<span class="acts">${acts.join('')}</span></div>${reason}</div>`;
   }
 
   function escapeHtml(s) {
@@ -281,6 +401,6 @@
       btn.onclick = null;
     }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { if (toastHost) toastHost.remove(); toastHost = null; }, action ? 7000 : 2600);
+    toastTimer = setTimeout(() => { if (toastHost) toastHost.remove(); toastHost = null; }, action ? 12000 : 2600);
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

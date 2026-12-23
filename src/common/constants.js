@@ -7,7 +7,7 @@
   if (CQ.__constantsLoaded) return;
   CQ.__constantsLoaded = true;
 
-  CQ.VERSION = '1.4.0';
+  CQ.VERSION = '1.5.0';
   CQ.NS = 'cq-ai-answer';
 
   CQ.MSG = {
@@ -133,6 +133,7 @@
     blockedSites: [],                          // 已屏蔽悬浮窗的网站（站点主机名，去 www.，同时覆盖其子域名）
     blockHint: true,                           // 屏蔽站点后显示可撤销提示条
     modelList: [],                             // 最近一次「探测模型」得到的模型 id 列表（供下拉框选择）
+    unlockPaste: true,                         // 自动解锁网页对粘贴的限制（输入框 / 富文本 / UEditor iframe 可正常粘贴）
     uiCollapsed: false,
     uiPos: null
   };
@@ -152,7 +153,8 @@
       '9. 不确定时也要给出最可能的答案，但 confidence 要如实降低；完全不会时 answer 给空数组，confidence 给 0。'
     ].join('\n'),
     userPrefix: '请作答以下题目（共 {count} 题），严格按系统要求输出 JSON 数组：\n',
-    retry: '你上一次的输出不是合法 JSON。请重新只输出 JSON 数组，不要包含任何其他字符。你上次的输出是：\n'
+    retry: '你上一次的输出不是合法 JSON。请重新只输出 JSON 数组，不要包含任何其他字符。你上次的输出是：\n',
+    retryBest: '注意：这是用户手动点击「重试」后的重新作答。以下题目此前因置信度不足未被填写。请重新独立作答，给出你认为最可能的答案；即使不确定，answer 也必须给出一个最佳答案（不要留空），confidence 如实填写。'
   };
 
   CQ.CACHE_KEY = 'cq-ai-answer:cache';

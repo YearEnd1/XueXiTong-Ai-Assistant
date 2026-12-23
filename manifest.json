@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "学习通 AI 自动答题助手",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "自动识别超星学习通/考试答题页，调用大模型 API 生成并填写答案；默认预览确认，不自动提交。",
   "minimum_chrome_version": "114",
   "icons": {
@@ -56,6 +56,7 @@
         "src/common/store.js",
         "src/content/extractor.js",
         "src/content/filler.js",
+        "src/content/paste.js",
         "src/content/panel.js",
         "src/content/main.js"
       ]
@@ -63,7 +64,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["icons/*"],
+      "resources": ["icons/*", "src/content/paste-main.js"],
       "matches": ["*://*.chaoxing.com/*", "*://*.chaoxing.cn/*", "*://*.xueyinonline.com/*", "*://*.edu.cn/*"]
     }
   ]

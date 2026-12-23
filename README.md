@@ -137,6 +137,8 @@ A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages,
 
 ## 隐私 / Privacy
 
+完整隐私政策见 [PRIVACY.md](./PRIVACY.md)。
+
 - 所有配置与答案缓存仅存于浏览器本地 `chrome.storage.local`，卸载即清空。
 - 无任何服务器、无遥测、无统计；API 请求只发往你在设置页填写的端点。
 - 免费网关（Zen / Kilo）按各自官方条款处理你的题目内容，请勿发送敏感信息。

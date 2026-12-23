@@ -4,6 +4,10 @@
 
 A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages, extracts questions, and asks your configured LLM API for answers. It supports preview-then-fill, **answer verification** (re-answer mismatched questions), and optional auto-submit.
 
+> **Microsoft Edge 加载项商店已上架**：[点击安装「学习通 AI 自动答题助手」](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)（版本 v1.4.5）
+>
+> **Available on Microsoft Edge Add-ons**: [Install Chaoxing AI Auto Answer Assistant](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)
+
 ---
 
 ## 功能特性 / Features
@@ -27,6 +31,12 @@ A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages,
 ---
 
 ## 安装 / Installation
+
+### 方式一：从 Microsoft Edge 加载项商店安装（推荐）
+
+打开 [学习通 AI 自动答题助手 - Microsoft Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)，点击 **获取** 即可安装。
+
+### 方式二：从源码加载（开发者 / 离线安装）
 
 1. 下载并解压本项目（或 git clone）。
 2. Edge 打开 `edge://extensions`，右上角开启 **开发者模式**。

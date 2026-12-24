@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>学习通章节测验 · 跨域 iframe 悬浮窗回归</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #f1f5f9; }
+  body { font-family: "Microsoft YaHei", system-ui, sans-serif; color: #0f172a; }
+  .topbar { height: 52px; background: linear-gradient(135deg, #1e293b, #334155); color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 24px; font-size: 15px; }
+  .topbar small { opacity: .65; font-size: 12px; }
+  .lesson-box { width: 760px; margin: 16px auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 8px rgba(15,23,42,.06); }
+  .lesson-box .cap { height: 36px; display: flex; align-items: center; padding: 0 14px; font-size: 12px; color: #64748b; border-bottom: 1px solid #e2e8f0; }
+  iframe#lessonFrame { display: block; width: 760px; height: 640px; border: 0; background: #fff; }
+  .hint { width: 760px; margin: 8px auto 24px; color: #94a3b8; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="topbar">学习通 · 章节详情 <small>（本地回归：顶层页面 / 题目在子 iframe 中）</small></div>
+  <div class="lesson-box">
+    <div class="cap">章节测验 · 题目内容区（以下为内嵌做题页 iframe）</div>
+    <iframe id="lessonFrame" title="题目区域（学习通做题页）" src="about:blank"></iframe>
+  </div>
+  <div class="hint">右侧留白区域用于验证悬浮窗挂在顶层窗口、可拖到 iframe 之外而不被裁剪。</div>
+  <script>
+    // 题目页使用不同子域（mooc2-ans.chaoxing.com），与顶层（mooc1.chaoxing.com）构成跨域 iframe；
+    // 端口取当前页面端口，保证配合 headless Edge 的 host-resolver-rules 使用同一个本地测试服务器。
+    document.getElementById('lessonFrame').src = 'http://mooc2-ans.chaoxing.com:' + location.port + '/ue-fill-regression.html';
+  </script>
+</body>
+</html>

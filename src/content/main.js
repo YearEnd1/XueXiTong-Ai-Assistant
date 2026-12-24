@@ -98,6 +98,8 @@
     if (state.panelClosed) return; // 用户点过关闭，刷新页面前不再自动弹出
     if (!siteAllowed()) return; // 已屏蔽 / 非学习通域名且未识别到题目
     if (state.panelMounted && CQ.panel.mounted()) return;
+    // 顶层自己接管面板前，先释放题目子框架委托给顶层的远程宿主（销毁旧面板，避免残留结果/状态）
+    if (isTop && CQ.panelShell && typeof CQ.panelShell.release === 'function') CQ.panelShell.release(true);
     state.panelMounted = true;
     CQ.panel.mount({ cfg: state.cfg });
     CQ.panel.onConfig = c => {

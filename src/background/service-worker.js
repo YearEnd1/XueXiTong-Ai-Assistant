@@ -7,6 +7,9 @@ import { callOpenAI, callAnthropic, callOpenCodeZen, callKilo, callWorkBuddy, pr
 
 const CQ = globalThis.CQ;
 const U = CQ.util;
+/* 同一标签页的面板归属决策串行执行：避免顶层与题目 iframe 同时发 PANEL_DECIDE 时
+ * 并发读写 cqTabs/cqPanels、互相探活超时，导致归属在顶层与子框架间来回抖动。 */
+const panelDecideChains = new Map();
 
 /* 按 provider 分发到对应适配器；zen/kilo 为免密网关，workbuddy 需用户登录令牌 */
 async function callProvider(cfg, sys, user, questions, signal) {
@@ -57,9 +60,55 @@ async function handle(type, msg, sender) {
     case CQ.MSG.REPORT: return reportTab(msg, sender);
     case CQ.MSG.TAB_STATUS: return tabStatus(msg.tabId);
     case CQ.MSG.PANEL_DECIDE: return panelDecide(msg, sender);
+    case 'CQ_PANEL_RELAY': return panelRelay(msg, sender);
     case CQ.MSG.OPEN_OPTIONS: chrome.runtime.openOptionsPage(); return null;
     default: return null;
   }
+}
+
+/* ---------- 悬浮窗跨框架中继：题目子框架 <-> 顶层宿主 ---------- */
+async function panelRelay(msg, sender) {
+  const tabId = sender.tab && sender.tab.id;
+  if (!tabId) return { ok: false, error: 'no tab' };
+  const fromFrameId = (sender.frameId === undefined || sender.frameId === null) ? 0 : sender.frameId;
+  if (msg.to === 'host') {
+    const payload = {
+      type: 'CQ_PANEL_HOST',
+      kind: msg.kind,
+      from: msg.from,
+      fromFrameId,
+      cfg: msg.cfg,
+      method: msg.method,
+      args: msg.args,
+      actionId: msg.actionId,
+      name: msg.name
+    };
+    try {
+      const resp = await chrome.tabs.sendMessage(tabId, payload, { frameId: 0 });
+      return resp || { ok: false, error: 'no host response' };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  if (msg.to === 'worker') {
+    const target = msg.targetFrameId;
+    if (target === undefined || target === null) return { ok: false, error: 'no target frame' };
+    try {
+      await chrome.tabs.sendMessage(tabId, {
+        type: 'CQ_PANEL_WORKER',
+        from: msg.from,
+        kind: msg.kind,
+        cmd: msg.cmd,
+        args: msg.args,
+        actionId: msg.actionId,
+        name: msg.name
+      }, { frameId: target });
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  return { ok: false, error: 'bad relay target' };
 }
 
 /* ---------- 题目缓存 ---------- */
@@ -127,7 +176,7 @@ async function pruneDeadFrames(tabId, frames, selfId) {
     try {
       await Promise.race([
         chrome.tabs.sendMessage(tabId, { type: CQ.MSG.PAGE_CMD, cmd: 'ping' }, { frameId: id }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 700))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500))
       ]);
     } catch (e) {
       delete frames[id];
@@ -135,7 +184,18 @@ async function pruneDeadFrames(tabId, frames, selfId) {
   }));
 }
 
-async function panelDecide(msg, sender) {
+function panelDecide(msg, sender) {
+  const tabId = sender.tab && sender.tab.id;
+  if (!tabId) return Promise.resolve({ ok: false, mount: false });
+  const prev = panelDecideChains.get(tabId) || Promise.resolve();
+  const next = prev.catch(() => {}).then(() => panelDecideNow(msg, sender));
+  panelDecideChains.set(tabId, next);
+  const cleanup = () => { if (panelDecideChains.get(tabId) === next) panelDecideChains.delete(tabId); };
+  next.then(cleanup, cleanup);
+  return next;
+}
+
+async function panelDecideNow(msg, sender) {
   const tabId = sender.tab && sender.tab.id;
   if (!tabId) return { ok: false, mount: false };
   const frameId = (sender.frameId === undefined || sender.frameId === null) ? 0 : sender.frameId;

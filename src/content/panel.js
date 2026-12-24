@@ -78,6 +78,7 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
 
   let host = null, shadow = null, els = {}, cfg = null;
   const handlers = new Map();
+  let commandRouter = null; // 远程宿主模式下，把面板按钮/单题重试转发给题目所在的子框架
   const state = { busy: false, res: null, rowAnswers: new Map(), plainView: false };
 
   function h(html) {
@@ -155,7 +156,7 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
     els.head.addEventListener('pointerdown', e => {
       if (e.target === els.min || e.target === els.close || e.target === els.block) return;
       dragging = { dx: e.clientX - host.getBoundingClientRect().left, dy: e.clientY - host.getBoundingClientRect().top };
-      els.head.setPointerCapture(e.pointerId);
+      try { els.head.setPointerCapture(e.pointerId); } catch (e2) { /* 合成事件/无活动指针时忽略 */ }
     });
     // 边界判定：以浏览器窗口（视口）为界，拖动时面板始终保持完整可见
     const clampToViewport = () => {
@@ -207,6 +208,10 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
     });
     card.querySelectorAll('[data-cmd]').forEach(btn => {
       btn.addEventListener('click', () => {
+        if (commandRouter) {
+          try { commandRouter(btn.dataset.cmd, []); } catch (e) { /* ignore */ }
+          return;
+        }
         const fn = handlers.get(btn.dataset.cmd);
         if (fn) fn();
       });
@@ -227,6 +232,10 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
       const retryBtn = t.closest('[data-retry-idx]');
       if (retryBtn) {
         const idx = Number(retryBtn.getAttribute('data-retry-idx'));
+        if (commandRouter) {
+          try { commandRouter('retry', [idx]); } catch (e) { /* ignore */ }
+          return;
+        }
         const fn = handlers.get('retry');
         if (fn) fn([idx]);
       }
@@ -239,6 +248,7 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
   P.mounted = function () { return !!(host && host.isConnected); };
 
   P.on = function (cmd, fn) { handlers.set(cmd, fn); };
+  P.setCommandRouter = function (fn) { commandRouter = typeof fn === 'function' ? fn : null; };
 
   P.setStatus = function (text, tone) {
     if (!els.status) return;

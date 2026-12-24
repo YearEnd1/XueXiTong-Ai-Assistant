@@ -7,7 +7,7 @@
   if (CQ.__constantsLoaded) return;
   CQ.__constantsLoaded = true;
 
-  CQ.VERSION = '1.4.5';
+  CQ.VERSION = '1.4.6';
   CQ.NS = 'cq-ai-answer';
 
   CQ.MSG = {

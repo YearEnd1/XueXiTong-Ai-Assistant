@@ -1,4 +1,4 @@
-﻿/* 学习通 AI 自动答题助手  题目识别与抽取
+/* 学习通 AI 自动答题助手  题目识别与抽取
  * 兼容超星作业(doHomeWorkNew / mooc2/dowork)、考试(reVersionTestStartNew)、
  * 章节测验、作业预览等页面结构；多策略 + 通用兜底。 */
 (function (root) {
@@ -110,12 +110,21 @@
 
   function pickContainers(d) {
     const found = [];
-    const seen = new Set();
+    const seen = new Map();
     const strongSel = new Set(CQ.STRONG_CONTAINER_SELECTORS || []);
     for (const sel of CQ.CONTAINER_SELECTORS) {
+      const selStrong = strongSel.has(sel);
       try {
         d.querySelectorAll(sel).forEach(el => {
-          if (!seen.has(el)) { seen.add(el); found.push({ el, strong: strongSel.has(sel) }); } // same element matching several selectors is collected once
+          if (seen.has(el)) {
+            // 同一元素可能先后命中多个选择器（例如外层 div[id^="question"] 与 .singleQuesId）：
+            // 只要其中任意一个是强特征选择器，就保留 strong=true，不能因先命中弱选择器而丢掉强特征
+            if (selStrong) seen.get(el).strong = true;
+            return;
+          }
+          const item = { el, strong: selStrong };
+          seen.set(el, item);
+          found.push(item);
         });
       } catch (e) { /* 非法选择器 */ }
     }
@@ -191,22 +200,39 @@
     // 去嵌套：保留最内层带输入控件的行
     const kept = rows.filter(r => !rows.some(o => o !== r && r.contains(o)));
     if (kept.length) return kept;
+    // 学习通新版自定义选项：无原生 input，用带 role="checkbox/radio"、qid/qtype 的 li 行表示选项。
+    // 优先按语义收集，避免依赖选项文本前缀（文本可能是 Unicode/ASCII/JPEG 或以全角括号开头）。
+    try {
+      const sem = [];
+      el.querySelectorAll('li[role="checkbox"],li[role="radio"],li[role="option"],li.before-after-checkbox,li.before-after-radio,li[qid][qtype],.option,.answerOption,.mark_item').forEach(r => {
+        const t = U.norm(r.innerText || r.textContent || '');
+        if (t.length >= 1 && t.length <= 600) sem.push(r);
+      });
+      const innermost = sem.filter(r => !sem.some(o => o !== r && r.contains(o)));
+      if (innermost.length >= 2) return innermost;
+    } catch (e) { /* ignore */ }
     // 无输入控件的纯文本选项（兼容裸字母行/字母+中文/字母+数字，如「A」「A对」「A 2013年4月15日」）
     const sel = 'ul li,ol li,.option,p' + (includeDivs ? ',div' : '');
+    // 严格版：字母后必须是中文/数字或结尾（用于 p/div 等泛容器，避免把普通英文段落误当选项）
+    const STRICT_RE = /^\s*([A-Ha-h]\s*[、.．,，)）:：\s]?\s*(?=[\u4e00-\u9fa5\d]|$)|[（(]\s*[A-Ha-h]\s*[)）])/;
+    // 放宽版：字母后跟分隔符（空白/标点）或直接跟中文/数字/括号均可，兼容「A Unicode…」「A JPEG…」「A （10000000）2」
+    const LOOSE_RE = /^\s*(?:[A-Ha-h](?:\s*[、.．,，)）:：\-—]?\s*(?=$|[\u4e00-\u9fa5\d])|[\s、.．,，)）:：\-—]+\S)|[（(]\s*[A-Ha-h]\s*[)）])/;
     const txt = [];
     el.querySelectorAll(sel).forEach(r => {
       const t = U.norm(r.innerText || r.textContent || '');
-      if (t.length >= 1 && t.length <= 300 && /^\s*([A-Ha-h]\s*[、.．,，)）:：\s]?\s*(?=[\u4e00-\u9fa5\d]|$)|[（(]\s*[A-Ha-h]\s*[)）])/.test(t)) txt.push(r);
+      const isRow = r.tagName === 'LI' || r.matches('.option,.answerOption,.mark_item,[role="checkbox"],[role="radio"],[role="option"]') || r.hasAttribute('qid');
+      if (t.length >= 1 && t.length <= 300 && (isRow ? LOOSE_RE : STRICT_RE).test(t)) txt.push(r);
       if (txt.length >= 12) return;
     });
-    return txt;
+    // 去嵌套：外层列表容器（如 div.clearfix）与内层 li 同时命中时只保留最内层选项行
+    return txt.filter(r => !txt.some(o => o !== r && r.contains(o)));
   }
 
   function parseOption(row, idx) {
     let text = U.norm(row.innerText || row.textContent || '');
     if (!text) return null;
     let key = null;
-    const letterEl = row.querySelector('.num_option,.optionNum,.num,.letter,.letterNum');
+    const letterEl = row.querySelector('.num_option,.num_option_dx,.optionNum,.num,.letter,.letterNum');
     if (letterEl) {
       const lt = U.norm(letterEl.textContent || '').trim();
       if (/^[A-Za-z]$/.test(lt)) {
@@ -216,7 +242,8 @@
       }
     }
     if (!key) {
-      const m = /^\s*([A-Ha-h])\s*[、.．,，)）:：]?\s*(?=[\u4e00-\u9fa5\d]|$)/.exec(text);
+      // 放宽选项前缀识别：字母后可接空白/标点，也可直接接中文/数字；兼容「A Unicode…」「A JPEG…」「A （10000000）2」
+      const m = /^\s*([A-Ha-h])(?:\s*[、.．,，)）:：\-—]?\s*(?=$|[\u4e00-\u9fa5\d])|[\s、.．,，)）:：\-—]+)\s*/.exec(text);
       if (m) { key = m[1].toUpperCase(); text = text.slice(m[0].length).trim(); }
     }
     if (!key) {

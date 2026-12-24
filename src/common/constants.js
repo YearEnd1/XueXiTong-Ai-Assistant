@@ -7,7 +7,7 @@
   if (CQ.__constantsLoaded) return;
   CQ.__constantsLoaded = true;
 
-  CQ.VERSION = '1.4.8';
+  CQ.VERSION = '1.4.9';
   CQ.NS = 'cq-ai-answer';
 
   CQ.MSG = {
@@ -24,7 +24,11 @@
     OPEN_OPTIONS: 'cq:open-options',
     PANEL_DECIDE: 'cq:panel-decide',
     PAGE_CMD: 'cq:page-cmd',
-    TOAST: 'cq:toast'
+    TOAST: 'cq:toast',
+    AGG_SNAPSHOT: 'cq:agg-snapshot',
+    AGG_APPLY: 'cq:agg-apply',
+    AGG_CLEAR: 'cq:agg-clear',
+    AGG_SUBMIT: 'cq:agg-submit'
   };
 
   /* 学习通答题页 URL 特征（用于识别指定答题网页） */

@@ -60,6 +60,10 @@ async function handle(type, msg, sender) {
     case CQ.MSG.REPORT: return reportTab(msg, sender);
     case CQ.MSG.TAB_STATUS: return tabStatus(msg.tabId);
     case CQ.MSG.PANEL_DECIDE: return panelDecide(msg, sender);
+    case CQ.MSG.AGG_SNAPSHOT: return aggSnapshot(sender);
+    case CQ.MSG.AGG_APPLY: return aggApply(msg, sender);
+    case CQ.MSG.AGG_CLEAR: return aggClear(msg, sender);
+    case CQ.MSG.AGG_SUBMIT: return aggSubmit(msg, sender);
     case 'CQ_PANEL_RELAY': return panelRelay(msg, sender);
     case CQ.MSG.OPEN_OPTIONS: chrome.runtime.openOptionsPage(); return null;
     default: return null;
@@ -157,6 +161,99 @@ async function reportTab(msg, sender) {
 }
 
 /* ---------- 悬浮窗仲裁：每个标签页只保留一个面板 ---------- */
+/* 向单个 frame 发消息并带超时，避免已销毁/卡死的框架拖住聚合流程 */
+function sendFrame(tabId, frameId, payload, timeoutMs) {
+  return Promise.race([
+    chrome.tabs.sendMessage(tabId, payload, { frameId }),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs || 3000))
+  ]);
+}
+
+/* 可见且有题目的框架，按 frameId 升序（决定聚合题目顺序） */
+function aggFramesOf(t) {
+  return Object.values((t && t.frames) || {})
+    .filter(f => f.vis !== false && (f.count || 0) > 0)
+    .sort((a, b) => (a.frameId || 0) - (b.frameId || 0));
+}
+
+/* 多答题区聚合：顶层向每个有题目的可见 frame 收集已序列化题目 */
+async function aggSnapshot(sender) {
+  const tabId = sender && sender.tab && sender.tab.id;
+  if (!tabId) return { ok: false, error: 'no tab', frames: [] };
+  const data = await chrome.storage.session.get('cqTabs');
+  const t = (data.cqTabs || {})[tabId];
+  const list = aggFramesOf(t);
+  const frames = [];
+  for (const f of list) {
+    try {
+      const r = await sendFrame(tabId, f.frameId, { type: CQ.MSG.PAGE_CMD, cmd: 'snapshot' }, 3000);
+      if (r && r.ok && Array.isArray(r.questions) && r.questions.length) {
+        frames.push({ frameId: f.frameId, kind: r.kind || f.kind || '', questions: r.questions });
+      }
+    } catch (e) { /* 框架可能已销毁 */ }
+  }
+  return { ok: true, frames };
+}
+
+/* 多答题区聚合：把每个框架的本地答案分发回各自框架回填，并返回各自结果 */
+async function aggApply(msg, sender) {
+  const tabId = sender && sender.tab && sender.tab.id;
+  if (!tabId) return { ok: false, error: 'no tab', results: [] };
+  const targets = Array.isArray(msg.targets) ? msg.targets : [];
+  const results = [];
+  for (const target of targets) {
+    if (!target || typeof target.frameId !== 'number') continue;
+    try {
+      const r = await sendFrame(tabId, target.frameId, {
+        type: CQ.MSG.PAGE_CMD, cmd: 'agg-apply', frameId: target.frameId, map: target.map || {}, cfg: msg.cfg
+      }, 8000);
+      if (r && r.ok) results.push({ frameId: target.frameId, ok: true, res: r.res });
+      else results.push({ frameId: target.frameId, ok: false, error: (r && r.error) || 'no response' });
+    } catch (e) {
+      results.push({ frameId: target.frameId, ok: false, error: String((e && e.message) || e) });
+    }
+  }
+  return { ok: true, results };
+}
+
+async function aggClear(msg, sender) {
+  const tabId = sender && sender.tab && sender.tab.id;
+  if (!tabId) return { ok: false, error: 'no tab', results: [] };
+  let ids = Array.isArray(msg.frameIds) && msg.frameIds.length ? msg.frameIds.slice() : [];
+  if (!ids.length) {
+    const data = await chrome.storage.session.get('cqTabs');
+    ids = aggFramesOf((data.cqTabs || {})[tabId]).map(f => f.frameId);
+  }
+  const results = [];
+  for (const frameId of ids) {
+    try {
+      const r = await sendFrame(tabId, frameId, { type: CQ.MSG.PAGE_CMD, cmd: 'agg-clear' }, 3000);
+      results.push({ frameId, ok: !!(r && r.ok) });
+    } catch (e) {
+      results.push({ frameId, ok: false, error: String((e && e.message) || e) });
+    }
+  }
+  return { ok: true, results };
+}
+
+async function aggSubmit(msg, sender) {
+  const tabId = sender && sender.tab && sender.tab.id;
+  if (!tabId) return { ok: false, error: 'no tab' };
+  let ids = Array.isArray(msg.frameIds) && msg.frameIds.length ? msg.frameIds.slice() : [];
+  if (!ids.length) {
+    const data = await chrome.storage.session.get('cqTabs');
+    ids = aggFramesOf((data.cqTabs || {})[tabId]).map(f => f.frameId);
+  }
+  let okCount = 0;
+  for (const frameId of ids) {
+    try {
+      await sendFrame(tabId, frameId, { type: CQ.MSG.PAGE_CMD, cmd: 'agg-submit' }, 1500);
+      okCount++;
+    } catch (e) { /* ignore */ }
+  }
+  return { ok: true, count: okCount };
+}
+
 function pickPanelOwner(frames) {
   const list = Object.values(frames || {});
   if (!list.length) return null;
@@ -164,6 +261,12 @@ function pickPanelOwner(frames) {
   const score = f => ((f.vis === false ? 0 : 1) * 10000) + Math.min(f.count || 0, 999);
   const withQ = list.filter(f => (f.count || 0) > 0)
     .sort((a, b) => (score(b) - score(a)) || ((a.frameId || 0) - (b.frameId || 0)));
+  // 多个可见框架都有题目时，由顶层汇总为一份多答题区面板
+  const visQ = withQ.filter(f => f.vis !== false);
+  if (visQ.length > 1) {
+    const top = list.find(f => f.frameId === 0 && f.vis !== false);
+    if (top) return 0;
+  }
   if (withQ.length) return withQ[0].frameId;
   const top = list.find(f => f.frameId === 0 && f.vis !== false);
   return top ? 0 : null; // 无题时顶层常驻；顶层未运行脚本则不挂
@@ -218,10 +321,16 @@ async function panelDecideNow(msg, sender) {
   if (prevOwner !== undefined && prevOwner !== null && prevOwner !== owner) {
     try { await chrome.tabs.sendMessage(tabId, { type: CQ.MSG.PAGE_CMD, cmd: 'unmount' }, { frameId: prevOwner }); } catch (e) { /* 框架可能已销毁 */ }
   }
+  const visQ = aggFramesOf(t);
+  const agg = owner === 0 && visQ.length > 1;
   if (owner !== null && owner !== undefined && owner !== prevOwner) {
-    try { await chrome.tabs.sendMessage(tabId, { type: CQ.MSG.PAGE_CMD, cmd: 'mount' }, { frameId: owner }); } catch (e) { /* ignore */ }
+    try { await chrome.tabs.sendMessage(tabId, { type: CQ.MSG.PAGE_CMD, cmd: 'mount', agg }, { frameId: owner }); } catch (e) { /* ignore */ }
   }
-  return { ok: true, mount: owner === frameId };
+  if (owner === 0) {
+    // 顶层归属或聚合分组发生变化时，通知顶层刷新题目汇总
+    try { await sendFrame(tabId, 0, { type: CQ.MSG.PAGE_CMD, cmd: 'agg-refresh', agg }, 2500); } catch (e) { /* ignore */ }
+  }
+  return { ok: true, mount: owner === frameId, agg, group: agg ? visQ.map(f => f.frameId) : [] };
 }
 
 async function tabStatus(tabId) {

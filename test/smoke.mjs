@@ -155,7 +155,7 @@ ok('parse: numeric-key object mapping', (() => {
 
 // 14. v1.4.5：粘贴解锁配置 + 重试提示词
 {
-  ok('version: 1.4.8', CQ.VERSION === '1.4.8');
+  ok('version: 1.4.9', CQ.VERSION === '1.4.9');
   ok('config: unlockPaste default on', CQ.DEFAULT_CONFIG.unlockPaste === true);
   ok('normalize: unlockPaste false preserved', CQ.store.normalize({ unlockPaste: false }).unlockPaste === false);
   ok('normalize: unlockPaste default on when omitted', CQ.store.normalize({ unlockPaste: undefined }).unlockPaste === true);

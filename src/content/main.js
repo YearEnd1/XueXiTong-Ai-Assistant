@@ -10,7 +10,7 @@
   const state = {
     cfg: null, scan: null, det: null, map: new Map(),
     answering: false, applying: false, autoSig: null, panelMounted: false, panelClosed: false,
-    lastRes: null, lastWasApply: false
+    lastRes: null, lastWasApply: false, localScan: null, agg: null
   };
 
   const isTop = root.top === root; // 仅顶层窗口常驻悬浮窗
@@ -66,6 +66,7 @@
     state.det = det;
     let scan = null;
     try { scan = CQ.extractor.scan(document); } catch (e) { scan = { questions: [], kind: '识别异常' }; }
+    state.localScan = scan;
     state.scan = scan;
     // 悬浮窗仲裁：每个标签页只显示一个面板（题目最多的框架优先，无题时顶层常驻）
     report(det, state.scan); // 先上报，后台据此仲裁归属
@@ -115,7 +116,63 @@
 
   function unmountPanel() {
     state.panelMounted = false;
+    if (state.agg) {
+      state.agg = null;
+      if (state.localScan) state.scan = state.localScan;
+    }
     try { CQ.panel.destroy(); } catch (e) { /* ignore */ }
+  }
+
+  function localQuestions() { return (state.localScan && state.localScan.questions) || []; }
+  function aggActive() { return !!(state.agg && state.agg.active); }
+
+  /* 多答题区：顶层向后台收集各可见题目框架的题目，合成一份全局题单（编号 1..N） */
+  async function refreshAggregateState(opts) {
+    const forceUi = !!(opts && opts.forceUi);
+    let r = null;
+    try { r = await U.safeSend({ type: CQ.MSG.AGG_SNAPSHOT }); } catch (e) { return false; }
+    if (!r || !r.ok || !Array.isArray(r.frames)) return false;
+    const frames = r.frames.filter(f => f && Array.isArray(f.questions) && f.questions.length);
+    const sig = frames.map(f => f.frameId + ':' + f.questions.map(q =>
+      [q.type, String(q.stem || '').slice(0, 160), (q.options || []).map(o => o.key + o.label).join(',')].join('|')
+    ).join('\u0001')).join('\u0002');
+    const prevSig = state.agg && state.agg.sig;
+    const changed = prevSig !== sig;
+    const idxMap = new Map();
+    const gqs = [];
+    for (const f of frames) {
+      for (const sq of f.questions) {
+        const gq = Object.assign({}, sq, { index: gqs.length + 1 });
+        gqs.push(gq);
+        idxMap.set(gq.index, { frameId: f.frameId, localIndex: sq.index });
+      }
+    }
+    state.agg = {
+      active: true,
+      frames: frames.map(f => ({ frameId: f.frameId, kind: f.kind || '', count: f.questions.length })),
+      idxMap, sig
+    };
+    state.scan = { kind: '多答题区', questions: gqs };
+    if (changed) {
+      if (prevSig !== undefined) {
+        state.map = new Map();
+        state.lastRes = null;
+        state.lastWasApply = false;
+        if (state.panelMounted && CQ.panel.showResults) CQ.panel.showResults(null);
+      }
+      if (state.panelMounted) updateUi();
+    } else if (forceUi && state.panelMounted) {
+      updateUi();
+    }
+    return true;
+  }
+
+  /* 进入聚合模式（顶层渲染真实面板，子框架不再各自挂面板） */
+  async function activateAggregate() {
+    if (!state.agg) state.agg = { active: true, frames: [], idxMap: new Map(), sig: '' };
+    const ok = await refreshAggregateState();
+    if (!ok || !aggActive()) return;
+    mountPanel();
   }
 
   async function decidePanel() {
@@ -127,10 +184,19 @@
         return;
       }
       const vis = (window.innerWidth > 120 && window.innerHeight > 120);
-      const r = await U.safeSend({ type: CQ.MSG.PANEL_DECIDE, count: (state.scan && state.scan.questions.length) || 0, vis });
+      const r = await U.safeSend({ type: CQ.MSG.PANEL_DECIDE, count: localQuestions().length, vis });
       if (r && r.ok) {
-        if (r.mount) mountPanel();
-        else if (state.panelMounted) unmountPanel();
+        if (r.mount) {
+          if (r.agg) {
+            await activateAggregate();
+          } else {
+            if (state.agg) { state.agg = null; if (state.localScan) state.scan = state.localScan; }
+            mountPanel();
+          }
+        } else {
+          if (state.panelMounted) unmountPanel();
+          else if (state.agg) { state.agg = null; if (state.localScan) state.scan = state.localScan; }
+        }
       } else {
         // 后台异常/超时：退回旧逻辑，保证面板不至于完全不出现
         if (isTop || (state.scan && state.scan.questions.length)) mountPanel();
@@ -147,10 +213,22 @@
   async function rescan() {
     let det = { isAnswerPage: false, kind: '未知页面' };
     try { det = CQ.extractor.detectPage(document); } catch (e) { /* ignore */ }
-    const scan = CQ.extractor.scan(document);
+    let scan;
+    try { scan = CQ.extractor.scan(document); } catch (e) { scan = { questions: [], kind: '识别异常' }; }
+    const prevLocal = state.localScan ? state.localScan.questions.length : -1;
+    state.localScan = scan;
+    state.det = det;
+    if (aggActive()) {
+      const localChanged = scan.questions.length !== prevLocal;
+      if (localChanged) {
+        report(det, scan);
+        decidePanel();
+      }
+      await refreshAggregateState({ forceUi: localChanged });
+      return;
+    }
     const prev = state.scan ? state.scan.questions.length : -1;
     state.scan = scan;
-    state.det = det;
     if (scan.questions.length !== prev) {
       updateUi();
       report(det, scan);
@@ -190,11 +268,7 @@
       applyFlow();
     });
     CQ.panel.on('clear', async () => {
-      try { await CQ.filler.clear(state.scan ? state.scan.questions : []); } catch (e) { /* ignore */ }
-      state.map = new Map();
-      state.lastRes = null;
-      state.lastWasApply = false;
-      CQ.panel.showResults(null);
+      try { await clearAllAnswers(); } catch (e) { /* ignore */ }
       CQ.panel.setStatus('已清空答案，点击AI 答题重新生成', '');
       toast('已清空');
     });
@@ -256,7 +330,7 @@
       const next = { ...cur, blockedSites: (cur.blockedSites || []).filter(s => s !== key) };
       state.cfg = await CQ.store.set(next);
       applyPasteUnlock();
-      if (!isBlockedSite() && siteAllowed()) mountPanel();
+      if (!isBlockedSite() && siteAllowed()) decidePanel();
     } catch (e) { /* ignore */ }
   }
 
@@ -266,9 +340,14 @@
     if (isBlockedSite()) return;
     if (!masterOn()) { toast('总开关已关闭，AI 答题已暂停', 'err'); return; }
     state.cfg = await CQ.store.get();
-    const scan = CQ.extractor.scan(document);
-    state.scan = scan;
-    const qs = scan.questions;
+    if (aggActive()) {
+      await refreshAggregateState();
+    } else {
+      const scan = CQ.extractor.scan(document);
+      state.localScan = scan;
+      state.scan = scan;
+    }
+    const qs = (state.scan && state.scan.questions) || [];
     if (!qs.length) {
       CQ.panel.setStatus('未识别到题目', 'err');
       toast('未识别到题目，请确认处于答题页', 'err');
@@ -355,6 +434,80 @@
   }
 
   /* ---------- 回填 / 交卷 ---------- */
+  async function clearAllAnswers() {
+    if (aggActive()) {
+      try {
+        await U.safeSend({ type: CQ.MSG.AGG_CLEAR, frameIds: state.agg.frames.map(f => f.frameId) });
+      } catch (e) { /* ignore */ }
+    } else {
+      try { await CQ.filler.clear(localQuestions()); } catch (e) { /* ignore */ }
+    }
+    state.map = new Map();
+    state.lastRes = null;
+    state.lastWasApply = false;
+    CQ.panel.showResults(null);
+  }
+
+  /* 多答题区回填：按全局题号分发到各自框架，并把结果映射回全局题号 */
+  async function applyAggregate(qs, map, cfg) {
+    const res = { applied: [], skipped: [], failed: [], total: qs.length };
+    if (!state.agg || !state.agg.idxMap) {
+      for (const q of qs) res.failed.push({ index: q.index, type: q.type, reason: '未找到题目所属答题区' });
+      return res;
+    }
+    const targets = new Map();
+    for (const q of qs) {
+      const m = state.agg.idxMap.get(q.index);
+      if (!m) continue;
+      let t = targets.get(m.frameId);
+      if (!t) { t = { frameId: m.frameId, map: {}, targetIndexes: [] }; targets.set(m.frameId, t); }
+      t.targetIndexes.push(q.index);
+      const v = map.get(q.index);
+      if (v) t.map[m.localIndex] = v;
+    }
+    let resp = null;
+    try {
+      resp = await U.safeSend({
+        type: CQ.MSG.AGG_APPLY, cfg,
+        targets: Array.from(targets.values()).map(t => ({ frameId: t.frameId, map: t.map }))
+      });
+    } catch (e) { resp = null; }
+    const results = (resp && resp.results) || [];
+    const doneFrames = new Set();
+    for (const item of results) {
+      const t = targets.get(item.frameId);
+      if (!t) continue;
+      doneFrames.add(item.frameId);
+      if (!item.ok) {
+        for (const gi of t.targetIndexes) {
+          const q = qs.find(x => x.index === gi);
+          res.failed.push({ index: gi, type: q ? q.type : '', reason: '子答题区未响应：' + (item.error || '未知错误') });
+        }
+        continue;
+      }
+      const localToGlobal = new Map();
+      for (const [gi, m] of state.agg.idxMap) {
+        if (m.frameId === item.frameId) localToGlobal.set(m.localIndex, gi);
+      }
+      const rr = item.res || { applied: [], skipped: [], failed: [] };
+      for (const key of ['applied', 'skipped', 'failed']) {
+        for (const it of (rr[key] || [])) {
+          const gi = localToGlobal.get(Number(it.index));
+          if (gi === undefined) continue;
+          res[key].push(Object.assign({}, it, { index: gi }));
+        }
+      }
+    }
+    for (const [frameId, t] of targets) {
+      if (doneFrames.has(frameId)) continue;
+      for (const gi of t.targetIndexes) {
+        const q = qs.find(x => x.index === gi);
+        res.failed.push({ index: gi, type: q ? q.type : '', reason: '子答题区未响应' });
+      }
+    }
+    return res;
+  }
+
   async function applyFlow() {
     if (state.applying) return;
     if (!masterOn()) { toast('总开关已关闭，回填已暂停', 'err'); return; }
@@ -362,7 +515,7 @@
     let res;
     try {
       const qs = state.scan.questions;
-      res = await CQ.filler.apply(qs, state.map, state.cfg);
+      res = aggActive() ? await applyAggregate(qs, state.map, state.cfg) : await CQ.filler.apply(qs, state.map, state.cfg);
     } catch (e) {
       state.applying = false;
       toast('回填失败：' + ((e && e.message) || e), 'err');
@@ -390,9 +543,14 @@
     if (!masterOn()) { toast('总开关已关闭，重试已暂停', 'err'); return; }
     try {
       state.cfg = await CQ.store.get();
-      const scan = CQ.extractor.scan(document);
-      state.scan = scan;
-      const qs = scan.questions;
+      if (aggActive()) {
+        await refreshAggregateState();
+      } else {
+        const scan = CQ.extractor.scan(document);
+        state.localScan = scan;
+        state.scan = scan;
+      }
+      const qs = (state.scan && state.scan.questions) || [];
       if (!qs.length) { CQ.panel.setStatus('未识别到题目', 'err'); toast('未识别到题目，请确认处于答题页', 'err'); return; }
       if (!state.cfg.apiKey && !/authorization/i.test(state.cfg.extraHeaders || '')) {
         CQ.panel.setStatus('未配置 API Key', 'err');
@@ -472,8 +630,19 @@
     }
   }
 
-  function submitFlow(silent) {
+  function submitFlow(silent, localOnly) {
     if (!masterOn()) { toast('总开关已关闭，交卷已暂停', 'err'); return; }
+    if (aggActive() && !localOnly) {
+      const doAggSubmit = () => {
+        U.safeSend({ type: CQ.MSG.AGG_SUBMIT, frameIds: state.agg.frames.map(f => f.frameId) }).then(r => {
+          if (r && r.ok) toast('已向 ' + r.count + ' 个答题区发送交卷点击，请留意页面确认弹窗');
+          else toast('交卷请求发送失败，请在各答题区手动交卷', 'err');
+        }).catch(() => toast('交卷请求发送失败，请手动交卷', 'err'));
+        if (state.cfg.autoNext) nextChapterFlow();
+      };
+      if (silent || window.confirm('确定要提交试卷吗？含有题目的答题区会同时被交卷，提交后一般无法修改。')) doAggSubmit();
+      return;
+    }
     const btn = findSubmitButton();
     if (!btn) {
       toast('未找到提交按钮，请手动交卷', 'err');
@@ -548,7 +717,7 @@
   function report(det, scan, answered) {
     try {
       const d = det || CQ.extractor.detectPage(document);
-      const qs = scan ? scan.questions : [];
+      const qs = localQuestions();
       U.safeSend({
         type: CQ.MSG.REPORT,
         kind: d.kind, count: qs.length,
@@ -564,8 +733,67 @@
       let r = { ok: true };
       switch (msg.cmd) {
         case 'ping': break; // 后台存活探测
-        case 'mount': if (siteAllowed() && !isBlockedSite()) mountPanel(); break;
+        case 'mount':
+          if (siteAllowed() && !isBlockedSite()) {
+            if (msg.agg) {
+              if (!state.agg) state.agg = { active: true, frames: [], idxMap: new Map(), sig: '' };
+              await activateAggregate();
+            } else {
+              if (state.agg) { state.agg = null; if (state.localScan) state.scan = state.localScan; }
+              mountPanel();
+            }
+          }
+          break;
         case 'unmount': unmountPanel(); break;
+        case 'agg-refresh':
+          if (msg.agg === false) {
+            if (state.agg) { state.agg = null; if (state.localScan) state.scan = state.localScan; }
+            if (state.panelMounted) updateUi();
+          } else {
+            if (!state.agg) state.agg = { active: true, frames: [], idxMap: new Map(), sig: '' };
+            await refreshAggregateState({ forceUi: true });
+          }
+          break;
+        case 'snapshot': {
+          const local = state.localScan || state.scan || { questions: [], kind: '' };
+          r = {
+            ok: true, kind: local.kind || '',
+            questions: (local.questions || []).map(q => CQ.extractor.serialize(q))
+          };
+          break;
+        }
+        case 'agg-apply': {
+          try {
+            const local = state.localScan || { questions: [] };
+            const items = local.questions || [];
+            const m = new Map(Object.entries(msg.map || {}).map(([k, v]) => [Number(k), v]));
+            const rr = await CQ.filler.apply(items, m, msg.cfg || state.cfg);
+            // 顶层同时是聚合器时，state.map/lastRes 保存的是全局题单的结果，不能被本地小图覆盖
+            if (!(isTop && aggActive())) {
+              state.map = m;
+              state.lastRes = rr;
+              state.lastWasApply = true;
+            }
+            r = { ok: true, res: rr };
+          } catch (e) {
+            r = { ok: false, error: String((e && e.message) || e) };
+          }
+          break;
+        }
+        case 'agg-clear': {
+          try {
+            const local = state.localScan || { questions: [] };
+            await CQ.filler.clear(local.questions || []);
+            state.map = new Map();
+            state.lastRes = null;
+            state.lastWasApply = false;
+            r = { ok: true };
+          } catch (e) {
+            r = { ok: false, error: String((e && e.message) || e) };
+          }
+          break;
+        }
+        case 'agg-submit': submitFlow(true, true); break;
         case 'rescan': rescan(); break;
         case 'answer': await answerFlow(); break;
         case 'apply':
@@ -573,11 +801,7 @@
           else await applyFlow();
           break;
         case 'clear':
-          await CQ.filler.clear(state.scan ? state.scan.questions : []);
-          state.map = new Map();
-          state.lastRes = null;
-          state.lastWasApply = false;
-          CQ.panel.showResults(null);
+          await clearAllAnswers();
           break;
         case 'submit': submitFlow(); break;
         case 'status':

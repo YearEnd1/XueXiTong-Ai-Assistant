@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>学习通章节测验 · 多 iframe 答题区聚合回归</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #f1f5f9; }
+  body { font-family: "Microsoft YaHei", system-ui, sans-serif; color: #0f172a; }
+  .topbar { height: 48px; background: linear-gradient(135deg, #1e293b, #334155); color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 24px; font-size: 15px; }
+  .topbar small { opacity: .65; font-size: 12px; }
+  #frames { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 24px; }
+  .lessonFrame { width: 390px; height: 560px; border: 1px solid #cbd5e1; background: #fff; }
+</style>
+</head>
+<body>
+  <div class="topbar">学习通 · 章节测验 <small>（本地回归：3 个题目 iframe，每区 5 道填空题，顶层自身无题）</small></div>
+  <div id="frames"></div>
+  <script>
+    // 依次创建并加载 3 个同源子域 mooc2-ans.chaoxing.com 的答题 iframe，确保 frameId 顺序与 p=1,2,3 一致。
+    (function next(p) {
+      if (p > 3) { window.__allFramesLoaded = true; return; }
+      var f = document.createElement('iframe');
+      f.className = 'lessonFrame';
+      f.dataset.p = String(p);
+      f.title = '题目区域 ' + p;
+      f.addEventListener('load', function () { setTimeout(function () { next(p + 1); }, 60); });
+      f.src = 'http://mooc2-ans.chaoxing.com:' + location.port + '/ue-fill-regression.html?p=' + p;
+      document.getElementById('frames').appendChild(f);
+    })(1);
+  </script>
+</body>
+</html>

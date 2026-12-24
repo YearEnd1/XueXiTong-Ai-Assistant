@@ -76,7 +76,7 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
 .master .sw input:checked + i::after { left: 19px; }
 `;
 
-  let host = null, shadow = null, els = {}, cfg = null;
+  let host = null, shadow = null, els = {}, cfg = null, ro = null;
   const handlers = new Map();
   let commandRouter = null; // 远程宿主模式下，把面板按钮/单题重试转发给题目所在的子框架
   const state = { busy: false, res: null, rowAnswers: new Map(), plainView: false };
@@ -174,7 +174,7 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
       host.style.top = y + 'px';
       host.style.right = 'auto';
     };
-    clampToViewport();
+    // 注意：clampToViewport 需要 host.getBoundingClientRect()，必须在挂载到 DOM 之后调用
     window.addEventListener('resize', CQ.util.debounce(clampToViewport, 150));
     els.head.addEventListener('pointermove', e => {
       if (!dragging) return;
@@ -241,10 +241,25 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
       }
     });
 
-    document.body.appendChild(host);
+    // 挂到 <html> 而不是 <body>：部分学习通页面会给 body 加 transform / zoom / filter，
+    // 这会让 position:fixed 变成相对 body 的包含块，面板随页面滚动跑出视口（表现为“悬浮窗不见了”）。
+    // 挂到 documentElement 可避开 body 上的 transform/zoom，fixed 始终相对视口定位。
+    (document.documentElement || document.body).appendChild(host);
+    clampToViewport();
+    // 面板内容异步增长（出结果、展开结果列表）或折叠时，re-clamp 保持整体留在视口内
+    if (typeof ResizeObserver !== 'undefined') {
+      try {
+        ro = new ResizeObserver(CQ.util.debounce(clampToViewport, 50));
+        ro.observe(host);
+      } catch (e) { ro = null; }
+    }
   };
 
-  P.destroy = function () { if (host) { host.remove(); host = null; shadow = null; } state.res = null; state.rowAnswers = new Map(); state.plainView = false; };
+  P.destroy = function () {
+    if (ro) { try { ro.disconnect(); } catch (e) { /* ignore */ } ro = null; }
+    if (host) { host.remove(); host = null; shadow = null; }
+    state.res = null; state.rowAnswers = new Map(); state.plainView = false;
+  };
   P.mounted = function () { return !!(host && host.isConnected); };
 
   P.on = function (cmd, fn) { handlers.set(cmd, fn); };
@@ -383,7 +398,7 @@ pre.copy-plain { margin: 0; padding: 6px 2px; font: 12px/1.55 Consolas, "Microso
     if (!toastHost) {
       toastHost = document.createElement('div');
       toastHost.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:2147483001;';
-      document.body.appendChild(toastHost);
+      (document.documentElement || document.body).appendChild(toastHost);
       toastHost.attachShadow({ mode: 'open' }).innerHTML = '<style>' +
         '.wrap { display:flex; align-items:center; gap:10px; font-family:"Microsoft YaHei",system-ui,sans-serif; font-size:13px; padding:8px 14px;' +
         ' border-radius:8px; background:#166534; color:#fff; box-shadow:0 4px 16px rgba(0,0,0,.25); white-space:nowrap; max-width:80vw; }' +

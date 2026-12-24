@@ -5,7 +5,9 @@
  *  - 顶层显示「已识别 5 题」；可拖到 iframe 之外的左侧
  *  - 点顶层「粘贴:开」→ worker 写 storage → 顶层按钮变「粘贴:关」再点恢复「粘贴:开」（host→worker cmd + worker→host UI 代理）
  *  - 点顶层 ⊘ 屏蔽：面板卸载，但顶层仍弹「已屏蔽 …」toast（带「撤销」）；点撤销 → 面板重新挂载到顶层、blockedSites 清空
- *  - 顶层无内容脚本时（example.test）：自动回退为子框架本地挂载，功能不丢失 */
+ *  - 顶层无内容脚本时（example.test）：自动回退为子框架本地挂载，功能不丢失
+ *  - 回归：顶层 body 被加 transform 且页面大幅滚动后，悬浮窗仍固定在视口内（host 挂在 <html> 而非 <body>）
+ *  - 回归：保存的旧 uiPos 是在很高的子 iframe 内拖出的屏幕外坐标；顶层托管挂载后必须重新钳制回视口内 */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -210,7 +212,7 @@ try {
   ok('顶层点击「⊘ 屏蔽本站」按钮已派发', await clickTopCmd('[data-cmd="block"]'));
   const toastStateExpr = `JSON.stringify((() => {
     const hs = document.getElementById('cq-ai-panel-host');
-    const shadows = Array.from(document.body.children).filter(e => e.shadowRoot);
+    const shadows = Array.from(document.documentElement.children).filter(e => e.shadowRoot);
     let toast = null;
     for (const e of shadows) { const w = e.shadowRoot.querySelector('.wrap'); if (w) { toast = w; break; } }
     const act = toast ? toast.querySelector('.act') : null;
@@ -231,7 +233,7 @@ try {
     JSON.stringify(bv));
 
   const undoClicked = await evaluate(`(() => {
-    const shadows = Array.from(document.body.children).filter(e => e.shadowRoot);
+    const shadows = Array.from(document.documentElement.children).filter(e => e.shadowRoot);
     for (const e of shadows) {
       const w = e.shadowRoot.querySelector('.wrap');
       const act = w && w.querySelector('.act');
@@ -249,6 +251,40 @@ try {
   const cfgAfter = await evaluate(`chrome.storage.local.get('cqConfig').then(d => JSON.stringify({ blocked: ((d.cqConfig || {}).blockedSites || []).length, unlockPaste: (d.cqConfig || {}).unlockPaste !== false }))`, topCtx);
   const cfgA = JSON.parse(cfgAfter || '{}');
   ok('撤销屏蔽已写入 storage（blockedSites 清空；粘贴开关仍为例外默认开启）', cfgA.blocked === 0 && cfgA.unlockPaste === true, cfgAfter);
+
+  /* ---------- 回归：真实学习通页面 body 带 transform 时，fixed 宿主不能被 body 的包含块带走（随页面滚出视口） ---------- */
+  const beforeScroll = JSON.parse(await evaluate(measureTop, topCtx));
+  const scrollState = JSON.parse(await evaluate(`(() => {
+    CQ.panel.toast('滚动视口测试', 'ok');
+    document.body.style.minHeight = '4000px';
+    document.body.style.transform = 'translateZ(0)';
+    document.scrollingElement.scrollTop = 1200;
+    return JSON.stringify({ scrollY: window.scrollY, bodyTransform: getComputedStyle(document.body).transform });
+  })()`, topCtx));
+  await sleep(300);
+  const afterScroll = JSON.parse(await evaluate(measureTop, topCtx));
+  const toastState = JSON.parse(await evaluate(`(() => {
+    const hosts = Array.from(document.documentElement.children).filter(e => e.shadowRoot && e !== document.body);
+    let found = null;
+    for (const h of hosts) { const w = h.shadowRoot.querySelector('.wrap'); if (w && /滚动视口测试/.test(w.textContent)) { found = h; break; } }
+    if (!found) return JSON.stringify({ has: false });
+    const r = found.getBoundingClientRect();
+    return JSON.stringify({ has: true, rect: { top: r.top, bottom: r.bottom, left: r.left, right: r.right }, vw: innerWidth, vh: innerHeight });
+  })()`, topCtx));
+  ok('回归：body 带 transform 且页面滚动 1200px 后，顶层宿主仍挂在 <html> 下（不在被 transform 的 body 内）',
+    scrollState.scrollY >= 1000 && afterScroll.has === true &&
+      await evaluate(`document.getElementById('cq-ai-panel-host').parentElement === document.documentElement`, topCtx) === true,
+    JSON.stringify({ scrollState, hostParent: await evaluate(`document.getElementById('cq-ai-panel-host').parentElement.tagName`, topCtx) }));
+  ok('回归：body 带 transform + 页面滚动后，fixed 面板位置不变且完整位于视口内（不被页面滚动带走）',
+    afterScroll.has === true && beforeScroll.rect &&
+      Math.abs(afterScroll.rect.top - beforeScroll.rect.top) <= 1 &&
+      Math.abs(afterScroll.rect.left - beforeScroll.rect.left) <= 1 &&
+      afterScroll.insideViewport === true && afterScroll.hitIsHost === true,
+    JSON.stringify({ before: beforeScroll.rect, after: afterScroll.rect, scrollY: scrollState.scrollY, insideViewport: afterScroll.insideViewport, hitIsHost: afterScroll.hitIsHost }));
+  ok('回归：toast 也挂在 <html> 下，body 带 transform + 滚动后仍完整位于视口内',
+    toastState.has === true && toastState.rect.top >= -1 && toastState.rect.bottom <= toastState.vh + 1 &&
+      toastState.rect.left >= -1 && toastState.rect.right <= toastState.vw + 1,
+    JSON.stringify(toastState));
 
   /* ---------- 场景二：顶层为不匹配的普通网站（无内容脚本）→ 子框架自动回退本地挂载 ---------- */
   contexts = new Map();
@@ -270,6 +306,28 @@ try {
   ok('顶层无内容脚本时不报错：自动回退为子框架本地挂载（面板在子 iframe 内，仍显示已识别 5 题）',
     !!(fb.v && fb.v.hostInChild === true && /已识别 5 题/.test(fb.v.stats || '') && fb.v.mounted === true) && topHasHost === false,
     JSON.stringify({ fb: fb.v, topHasHost }));
+
+  /* ---------- 场景三：iframe 很高时拖到屏幕外的旧 uiPos，切到顶层托管后必须重新钳制回顶层视口 ---------- */
+  await evaluate(`chrome.storage.local.get('cqConfig').then(d => {
+    const c = d.cqConfig || {};
+    c.uiPos = { x: 9000, y: 1500 };
+    return chrome.storage.local.set({ cqConfig: c });
+  }).then(() => true)`, fallbackChildCtx);
+  contexts = new Map();
+  await send('Page.navigate', { url: `http://mooc1.chaoxing.com:${httpPort}/panel-shell-top.html` });
+  const topCtx2 = await findContext(topExpr);
+  const childCtx2 = await findContext(childExpr);
+  if (!topCtx2 || !childCtx2) throw new Error('旧 uiPos 场景未找到扩展上下文 top=' + topCtx2 + ' child=' + childCtx2);
+  const clampedMount = await waitFor(async () => {
+    const v = JSON.parse(await evaluate(measureTop, topCtx2));
+    return { ok: !!(v.has && /已识别 5 题/.test(v.stats || '')), v };
+  }, 15000);
+  const cm = clampedMount.v || {};
+  const clampedVisible = await evaluate(`(() => { const h = document.getElementById('cq-ai-panel-host'); if (!h) return false; const r = h.getBoundingClientRect(); return document.elementFromPoint(r.left + 12, r.top + 12) === h; })()`, topCtx2);
+  ok('回归：保存的 uiPos 远在顶层视口之外时，面板挂载后会被钳制回视口内且可命中（不被旧 iframe 大坐标带出屏幕）',
+    cm.has === true && cm.insideViewport === true && clampedVisible === true &&
+      cm.rect && cm.rect.left >= -1 && cm.rect.top >= -1 && cm.rect.right <= cm.vw + 1 && cm.rect.bottom <= cm.vh + 1,
+    JSON.stringify({ rect: cm.rect, vw: cm.vw, vh: cm.vh, insideViewport: cm.insideViewport, clampedVisible, stats: cm.stats }));
 } catch (err) {
   failed++;
   console.error('FAIL 测试执行异常: ' + (err && err.stack || err));

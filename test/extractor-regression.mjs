@@ -106,6 +106,32 @@ try {
     ok(`第 ${i + 1} 题选项文本完整且已剥离 "A" 前缀`, JSON.stringify(got) === JSON.stringify(expect[i]), JSON.stringify(got));
   }
   ok('没有选项残留行首字母前缀', qs.every(q => q.options.every(o => !/^[A-H](?:\s|$)/.test(o.label))));
+
+  /* ---------- 回顾页（图片题干/图片选项）识别回归 ----------
+   * 真实「章节测验已完成」页面：整页根节点 .fanyaMarking.TiMu 同时命中泛化容器选择器，
+   * 每题是其中的 .questionLi，题干/选项为懒加载 <img data-original>，下方另有答案/解析/AI讲解。 */
+  await send('Page.navigate', { url: pathToFileURL(path.join(__dirname, 'vision-review-regression.html')).href });
+  await sleep(1500);
+  for (const f of ['common/constants.js', 'common/util.js', 'content/extractor.js']) {
+    await evaluate(fs.readFileSync(path.join(root, 'src', f), 'utf8'));
+  }
+  const rawReview = await evaluate(`JSON.stringify(CQ.extractor.scan(document).questions.map(q => ({
+    type: q.type, stem: q.stem, blanks: q.blanks, stemImages: q.stemImages || [], images: q.images || [],
+    options: q.options.map(o => ({ key: o.key, label: o.label, image: o.image || null })),
+  })))`);
+  const rq = JSON.parse(rawReview || '[]');
+  ok('回顾页：识别出全部 3 道题（不把整页 fanyaMarking 当成一题）', rq.length === 3, 'got ' + rq.length + ' ' + rq.map(q => q.options.length).join(','));
+  ok('回顾页：题型判断正确', rq.map(q => q.type).join(',') === 'single,single,multiple', rq.map(q => q.type).join(','));
+  const q1 = rq[0] || { options: [], images: [], stemImages: [] };
+  ok('回顾页：纯图片题干保留题干图片并带图片提示', /图片/.test(q1.stem || '') && q1.stemImages.length === 1 && q1.stemImages[0] === 'https://img.example.test/q1-stem.png', JSON.stringify({ stem: q1.stem, stemImages: q1.stemImages }));
+  ok('回顾页：图片选项取 data-original、选项键完整', q1.options.map(o => o.key).join('') === 'ABCD' && q1.options[0].image === 'https://img.example.test/q1-a.png' && q1.options[1].image === 'https://img.example.test/q1-b.png' && q1.options[2].image === null, JSON.stringify(q1.options));
+  ok('回顾页：第1题图片列表不含答案区解析图', JSON.stringify(q1.images) === JSON.stringify(['https://img.example.test/q1-stem.png', 'https://img.example.test/q1-a.png', 'https://img.example.test/q1-b.png']), JSON.stringify(q1.images));
+  const q2 = rq[1] || { options: [], stem: '', images: [] };
+  ok('回顾页：文本题干不含我的答案/正确答案/答案解析/AI讲解', /函数 y = x²/.test(q2.stem || '') && !/我的答案|正确答案|答案解析|AI\s*讲解/.test(q2.stem || ''), q2.stem);
+  ok('回顾页：文本选项完整无答案前缀', q2.options.map(o => o.label).join('|') === '0|1|2|3', JSON.stringify(q2.options.map(o => o.label)));
+  const q3 = rq[2] || { options: [] };
+  ok('回顾页：多选题选项完整', (q3.options || []).map(o => o.label).join('|') === '1KB = 1024B|1MB = 1024KB|1GB = 1000MB|1TB = 1024GB', JSON.stringify((q3.options || []).map(o => o.label)));
+  ok('回顾页：所有题目都不含结果区图片', rq.every(q => (q.images || []).every(u => !/analysis/.test(u))));
 } catch (err) {
   failed++;
   console.error('FAIL 测试执行异常: ' + (err && err.stack || err));

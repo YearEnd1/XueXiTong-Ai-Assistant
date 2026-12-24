@@ -8,7 +8,7 @@
   const F = (CQ.filler = CQ.filler || {});
   F.lastResult = null;
 
-  F.apply = function (questions, map, cfg) {
+  F.apply = async function (questions, map, cfg) {
     const res = { applied: [], skipped: [], failed: [], total: questions.length };
     for (const q of questions) {
       const v = map.get(q.index);
@@ -21,7 +21,7 @@
         continue;
       }
       let ok = false;
-      try { ok = fillQuestion(q, v.answer); } catch (e) { ok = false; }
+      try { ok = await fillQuestion(q, v.answer); } catch (e) { ok = false; }
       (ok ? res.applied : res.failed).push({
         index: q.index, type: q.type, answer: v.answer,
         confidence: v.confidence, reason: v.reason || '', canRetry: true
@@ -31,13 +31,13 @@
     return res;
   };
 
-  function fillQuestion(q, answer) {
+  async function fillQuestion(q, answer) {
     switch (q.type) {
       case 'single': case 'multiple': case 'judge': return fillChoice(q, answer);
-      case 'fill': case 'short': return fillText(q, answer);
+      case 'fill': case 'short': return await fillText(q, answer);
       default:
         if ((q.els.inputs || []).length) return fillChoice(q, answer);
-        if ((q.els.texts || []).length) return fillText(q, answer);
+        if ((q.els.texts || []).length) return await fillText(q, answer);
         return false;
     }
   }
@@ -172,32 +172,92 @@
 
   /* ---------- 填空 / 简答 ---------- */
   /* ---------- 学习通 dowork 作业/考试填空题结构 ---------- */
-  // UEditor 是页面主世界对象：注入 <script> 事件桥，把 UE.setContent 送进页面上下文
-  function ensureUeBridge() {
-    try {
-      if (root.document.getElementById('__cq_ue_bridge')) return;
-      const s = root.document.createElement('script');
-      s.id = '__cq_ue_bridge';
-      s.textContent = 'function __cqUeFill(e) { try { if (e && e.__cqDone) return; if (e) e.__cqDone = true; document.documentElement.removeAttribute("data-cq-ue-ok"); var UE = window.UE; if (!UE || !UE.getEditor) return; var d = e.detail || {}; var name = d.name || d.id; var ed = UE.getEditor(name); if (!ed) return; ed.setContent(d.text || ""); var ta = document.getElementById(name) || (document.getElementsByName(name) || [])[0]; if (ta && (ta.tagName === "TEXTAREA" || ta.tagName === "INPUT")) { try { ta.value = d.text || ""; } catch (err2) {} } try { ed.fireEvent("contentChange"); } catch (err3) {} try { ed.fireEvent("contentchange"); } catch (err4) {} document.documentElement.setAttribute("data-cq-ue-ok", "1"); } catch (err) {} } window.addEventListener("__cq_set_ue", __cqUeFill); document.documentElement.addEventListener("__cq_set_ue", __cqUeFill);';
-      (root.document.head || root.document.documentElement).appendChild(s);
-      s.remove();
-    } catch (e) { /* CSP 拦截时走 iframe 兜底 */ }
+  /* UEditor 是页面主世界对象，内容脚本（隔离世界）拿不到 window.UE。
+   * 旧版把内联 <script> 插入页面事件桥：在真实 Edge 下内联脚本不执行/被 CSP 拦，桥永远不生效，
+   * 结果只改了隐藏 textarea.value 却返回成功（「填空题无法自动填充」的根因）。
+   * 现在改为外链 web_accessible_resource 主世界脚本，经 documentElement 上的 DOM 属性双向通信。 */
+  const UE_REQ_ATTR = 'data-cq-ue-request';
+  const UE_RES_ATTR = 'data-cq-ue-result';
+  let ueBridgePromise = null;
+  let ueReqSeq = 0;
+
+  function ueBridgeReady() {
+    try { return root.document.documentElement.getAttribute('data-cq-ue-main') === '1'; } catch (e) { return false; }
   }
 
-  function pageSetUE(el, text) {
+  function ensureUeBridge() {
+    if (ueBridgeReady()) return Promise.resolve(true);
+    if (ueBridgePromise) return ueBridgePromise;
+    ueBridgePromise = new Promise(resolve => {
+      let done = false;
+      const finish = ok => { if (done) return; done = true; resolve(!!ok); };
+      try {
+        const doc = root.document;
+        const old = doc.getElementById('__cq_ue_fill_script');
+        if (old) old.remove();
+        const s = doc.createElement('script');
+        s.id = '__cq_ue_fill_script';
+        s.src = root.chrome.runtime.getURL('src/content/ue-fill-main.js');
+        s.async = false;
+        s.addEventListener('load', () => { setTimeout(() => { if (ueBridgeReady()) finish(true); }, 30); });
+        s.addEventListener('error', () => finish(false));
+        (doc.head || doc.documentElement).appendChild(s);
+        const t0 = Date.now();
+        const tick = () => {
+          if (done) return;
+          if (ueBridgeReady()) { finish(true); return; }
+          if (Date.now() - t0 > 2500) { finish(false); return; }
+          setTimeout(tick, 50);
+        };
+        setTimeout(tick, 40);
+      } catch (e) { finish(false); }
+    }).then(ok => {
+      if (!ok) ueBridgePromise = null;
+      return ok;
+    });
+    return ueBridgePromise;
+  }
+
+  async function pageSetUE(el, text) {
     try {
-      ensureUeBridge();
       const name = el && el.getAttribute ? (el.getAttribute('name') || el.getAttribute('id') || '') : '';
       if (!name) return false;
+      const ready = await ensureUeBridge();
+      if (!ready) return false;
       const host = root.document.documentElement;
-      host.removeAttribute('data-cq-ue-ok');
-      host.dispatchEvent(new root.CustomEvent('__cq_set_ue', { detail: { name, id: name, text }, bubbles: true }));
-      return host.getAttribute('data-cq-ue-ok') === '1';
+      const rid = 'u' + (++ueReqSeq) + '_' + Date.now();
+      const payload = JSON.stringify({ rid, name, text: String(text == null ? '' : text) });
+      try { host.setAttribute(UE_RES_ATTR, ''); } catch (e) { /* ignore */ }
+      host.setAttribute(UE_REQ_ATTR, payload);
+      try { host.dispatchEvent(new Event('__cq_ue_request')); } catch (e) { /* ignore */ }
+      const t0 = Date.now();
+      while (Date.now() - t0 < 2500) {
+        await U.sleep(40);
+        try {
+          const raw = host.getAttribute(UE_RES_ATTR);
+          if (!raw) continue;
+          const res = JSON.parse(raw);
+          if (res && res.rid === rid) return !!res.ok;
+        } catch (e) { /* ignore */ }
+      }
+      return false;
     } catch (e) { return false; }
   }
 
+  /* 在题目容器里找 UEditor 的编辑区 iframe：真实结构里 iframe 只有 id="ueditor_0"，
+   * class 为空（不是旧代码假设的 iframe.edui-body-frame）。 */
+  function findEditorFrame(scope) {
+    if (!scope || !scope.querySelector) return null;
+    return scope.querySelector('iframe.edui-body-frame, iframe[id^="ueditor"], iframe[id*="ueditor"], .edui-editor iframe, .edui-container iframe, .edui-editor-iframeholder iframe, .textDIV iframe');
+  }
+
   function blankNo(li) {
-    const fb = li && li.querySelector ? li.querySelector('.fb') : null;
+    if (!li) return -1;
+    // 真实作业页(.Zy_ulTk)的空号在兄弟节点 .blankItemDiv > span.tiankong「第1空：」上，
+    // 考试页(.Cy_ulTk)常见 .fb；两者都识别，拿不到空号时退回 DOM 顺序。
+    const scope = (li.closest && li.closest('.blankItemDiv')) || li.parentElement || li;
+    const fb = (li.querySelector && li.querySelector('.fb, .tiankong')) ||
+      (scope.querySelector && scope.querySelector('.fb, .tiankong'));
     if (fb) {
       const m = String(fb.textContent || fb.innerText || '').match(/第\s*(\d+)\s*空/);
       if (m) return parseInt(m[1], 10);
@@ -214,7 +274,22 @@
     } catch (e) { try { t.value = str; return true; } catch (e2) { return false; } }
   }
 
-  function fillText(q, answer) {
+  function looksLikeUEditor(el) {
+    if (!el || !el.closest) return false;
+    try { return !!el.closest('.edui-editor,.edui-container,.edui-default,.edui-toolbar,.textDIV'); } catch (e) { return false; }
+  }
+
+  function fillEditorFrameDom(fr, str) {
+    try {
+      const doc = fr.contentDocument || (fr.contentWindow && fr.contentWindow.document);
+      if (!doc || !doc.body) return false;
+      doc.body.textContent = str;
+      fire(doc.body, 'input');
+      return true;
+    } catch (e) { return false; }
+  }
+
+  async function fillText(q, answer) {
     let items = (answer || []).map(x => String(x).trim()).filter(x => x !== '');
     if (!items.length) return false;
     //  学习通 作业(.Zy_ulTk)/考试(.Cy_ulTk) 填空题：每个空位是 .XztiHover1（span.fb 标「第N空」，内含 input.inp 或 UEditor textarea）
@@ -231,27 +306,46 @@
         .map(x => x.el);
       if (blanks.length) {
         let ok = false;
-        blanks.forEach((li, i) => {
+        for (let i = 0; i < blanks.length; i++) {
+          const li = blanks[i];
           const v = items[i];
-          if (v == null || v === '') return;
+          if (v == null || v === '') continue;
           const inp = li.querySelector ? (li.querySelector('input.inp') || li.querySelector('input[type=text], input:not([type])')) : null;
           if (inp && !inp.disabled) {
             if (setNativeValue(inp, v)) { fire(inp, 'input'); fire(inp, 'change'); ok = true; }
-            return;
+            continue;
           }
           const ta = li.querySelector ? li.querySelector('textarea') : null;
+          const fr = findEditorFrame(li);
+          const edWrap = !!(li.querySelector && li.querySelector('.edui-editor,.edui-toolbar,.edui-container'));
           if (ta && !ta.disabled) {
-            if (pageSetUE(ta, v)) { ok = true; return; }
-            const fr = li.querySelector('iframe.edui-body-frame');
-            if (fr) { if (fillTextEl(fr, v)) ok = true; return; }
-            if (fillTextEl(ta, v)) ok = true;
+            let done = false;
+            // UEditor 场景：优先经主世界脚本调用 UE.setContent；失败再用 DOM 写入编辑区 iframe
+            if (edWrap || fr || looksLikeUEditor(ta) || /^(answerEditor|ueditor)/i.test((ta.id || '') + ' ' + (ta.name || ''))) {
+              done = await pageSetUE(ta, v);
+              if (!done && fr) {
+                done = fillEditorFrameDom(fr, v);
+                // 兜底写可见编辑区成功后，仍要同步隐藏 textarea（页面提交读取的是它）
+                if (done) { setNativeValue(ta, v); fire(ta, 'input'); fire(ta, 'change'); }
+              }
+            }
+            if (!done) {
+              if (setNativeValue(ta, v)) { fire(ta, 'input'); fire(ta, 'change'); done = true; }
+            }
+            if (done) ok = true;
+            continue;
           }
-        });
+          if (fr) {
+            // 没有 textarea 只有编辑 iframe（部分高版本 UEditor）
+            const done = await fillTextEl(fr, v) || fillEditorFrameDom(fr, v);
+            if (done) ok = true;
+          }
+        }
         return ok;
       }
     }
     let texts = (q.els.texts || []).filter(usable);
-    if (!texts.length && q.el) texts = Array.from(q.el.querySelectorAll('textarea,input[type=text],iframe.edui-body-frame,.edui-container,[contenteditable="true"]')).filter(usable);
+    if (!texts.length && q.el) texts = Array.from(q.el.querySelectorAll('textarea,input[type=text],iframe.edui-body-frame,.edui-editor iframe,.edui-container,[contenteditable="true"]')).filter(usable);
     if (!texts.length) return false;
     // 去重：UEditor 空位的 .edui-container 与其内部 iframe 成对出现，只保留最外层控件
     texts = texts.filter(t => !texts.some(o => o !== t && o.contains && o.contains(t)));
@@ -271,11 +365,12 @@
     }
     let ok = false;
     // 一一对应：第 i 个空位填第 i 个答案；答案不足的空位留空（不再把末位答案复制到所有空）
-    texts.forEach((t, i) => {
+    for (let i = 0; i < texts.length; i++) {
+      const t = texts[i];
       const v = items[i] != null && items[i] !== '' ? items[i] : '';
-      if (!v) return;
-      if (fillTextEl(t, v)) ok = true;
-    });
+      if (!v) continue;
+      if (await fillTextEl(t, v)) ok = true;
+    }
     return ok;
   }
 
@@ -283,28 +378,29 @@
     return !!t && t.isConnected;
   }
 
-  function fillTextEl(t, v) {
+  async function fillTextEl(t, v) {
     const str = String(v == null ? '' : v);
-    // 0) UEditor 容器
-    if (t.classList && t.classList.contains('edui-container')) {
-      const fr = t.querySelector('iframe.edui-body-frame');
-      if (fr) return fillTextEl(fr, str);
+    const isWrap = !!(t && t.matches && t.matches('.edui-container,.edui-editor'));
+    // 0) UEditor 容器/外层节点
+    if (isWrap) {
       const ta = t.querySelector('textarea');
-      if (ta) return fillTextEl(ta, str);
+      const fr = findEditorFrame(t);
+      if (ta && await pageSetUE(ta, str)) return true;
+      if (fr && fillEditorFrameDom(fr, str)) {
+        if (ta) { setNativeValue(ta, str); fire(ta, 'input'); fire(ta, 'change'); }
+        return true;
+      }
+      return false;
     }
-    // 1) UEditor iframe
-    if (t.tagName === 'IFRAME' && (/edui/i.test(t.className || '') || /^ueditor/i.test(t.id || '') || /edui/i.test((t.parentElement && t.parentElement.className) || ''))) {
-      try {
-        const doc = t.contentDocument;
-        if (doc && doc.body) {
-          doc.body.textContent = str;
-          fire(doc.body, 'input');
-          return true;
-        }
-      } catch (e) { /* 跨域 */ }
+    // 1) UEditor iframe（真实结构 id=ueditor_0，class 可能为空）
+    if (t && t.tagName === 'IFRAME' && (
+      /edui|ueditor/i.test((t.className || '') + ' ' + (t.id || '') + ' ' + ((t.parentElement && t.parentElement.className) || '')) ||
+      looksLikeUEditor(t)
+    )) {
+      if (fillEditorFrameDom(t, str)) return true;
     }
-    // 2) UEditor API
-    const edId = (t.id || (t.getAttribute && (t.getAttribute('name') || ''))) || '';
+    // 2) UEditor API（隔离世界一般拿不到 root.UE，保留兼容）
+    const edId = (t && (t.id || (t.getAttribute && (t.getAttribute('name') || '')))) || '';
     if (edId) {
       try {
         const UE = (root.UE || (root.window && root.window.UE)) || null;
@@ -314,16 +410,30 @@
         }
       } catch (e) { /* ignore */ }
     }
-    // 2b) 页面主世界 UE 桥（isolated world 拿不到页面 UE 对象）
-    if (pageSetUE(t, str)) return true;
+    // 2b) 页面主世界 UEditor 桥（外链 main-world 脚本 + DOM 属性通信）
+    const isUeText = !!(t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') &&
+      (looksLikeUEditor(t) || /^(answerEditor|ueditor)/i.test((t.id || '') + ' ' + (t.name || ''))));
+    if (isUeText) {
+      if (await pageSetUE(t, str)) return true;
+      // UE API 不可用（桥没加载/编辑器未注册）时直接写可见编辑区 iframe，而不是只改隐藏 textarea 假装成功
+      try {
+        const scope = (t.closest && t.closest('.edui-editor,.edui-container,.edui-default,.textDIV')) || t.parentElement;
+        const fr = findEditorFrame(scope);
+        if (fr && fillEditorFrameDom(fr, str)) {
+          setNativeValue(t, str); fire(t, 'input'); fire(t, 'change');
+          return true;
+        }
+      } catch (e) { /* ignore */ }
+      return false;
+    }
     // 3) contenteditable
-    if (t.isContentEditable || (t.getAttribute && t.getAttribute('contenteditable') === 'true')) {
+    if (t && (t.isContentEditable || (t.getAttribute && t.getAttribute('contenteditable') === 'true'))) {
       t.textContent = str;
       fire(t, 'input');
       return true;
     }
     // 4) textarea / input
-    if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') {
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) {
       if (setNativeValue(t, str)) {
         fire(t, 'input');
         fire(t, 'change');
@@ -334,7 +444,7 @@
   }
 
   /* 清空已填答案 */
-  F.clear = function (questions) {
+  F.clear = async function (questions) {
     for (const q of questions || []) {
       ((q.els && q.els.inputs) || []).forEach(i => {
         if (i.checked) {
@@ -342,19 +452,39 @@
           fire(i, 'change');
         }
       });
-      ((q.els && q.els.texts) || []).forEach(t => {
+      const texts = (q.els && q.els.texts) || [];
+      for (const t of texts) {
         try {
-          if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') {
+          if (t.tagName === 'IFRAME') {
+            fillEditorFrameDom(t, '');
+          } else if (t.matches && t.matches('.edui-editor,.edui-container')) {
+            const ta = t.querySelector('textarea');
+            if (ta && await pageSetUE(ta, '')) continue;
+            const fr = findEditorFrame(t);
+            if (fr) fillEditorFrameDom(fr, '');
+          } else if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') {
+            const isUe = looksLikeUEditor(t) || /^(answerEditor|ueditor)/i.test((t.id || '') + ' ' + (t.name || ''));
+            if (isUe) {
+              let ok = false;
+              try { ok = await pageSetUE(t, ''); } catch (e) { /* ignore */ }
+              if (ok) continue;
+              try {
+                const scope = (t.closest && t.closest('.edui-editor,.edui-container,.edui-default,.textDIV')) || t.parentElement;
+                const fr = findEditorFrame(scope);
+                if (fr) fillEditorFrameDom(fr, '');
+              } catch (e) { /* ignore */ }
+            }
             const desc = Object.getOwnPropertyDescriptor(
               t.tagName === 'TEXTAREA' ? root.HTMLTextAreaElement.prototype : root.HTMLInputElement.prototype, 'value');
             if (desc && desc.set) desc.set.call(t, ''); else t.value = '';
             fire(t, 'input');
+            fire(t, 'change');
           } else if (t.isContentEditable || (t.getAttribute && t.getAttribute('contenteditable') === 'true')) {
             t.textContent = '';
             fire(t, 'input');
           }
         } catch (e) { /* ignore */ }
-      });
+      }
     }
   };
 

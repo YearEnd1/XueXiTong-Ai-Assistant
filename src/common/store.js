@@ -49,7 +49,12 @@
 
   /* 缓存存后台（由 service worker 统一维护，LRU 上限） */
   S.cacheKeyOf = function (q) {
-    const sig = [q.type, q.stem, (q.options || []).map(o => o.key + ':' + o.label).join('|')].join('\u0001');
+    /* 纯文本题的签名保持与旧版一致；带图片的题把题干图与选项图 URL 也纳入哈希，
+     * 否则不同图片题共用占位题干/占位选项文本时会命中同一条缓存。 */
+    const optSig = (q.options || []).map(o => o.key + ':' + o.label + (o.image ? '\u0002' + o.image : '')).join('|');
+    const sig = [q.type, q.stem, optSig].join('\u0001');
+    const stemImgs = Array.isArray(q.stemImages) ? q.stemImages : (q.images || []);
+    if (stemImgs && stemImgs.length) return CQ.util.hash(sig + '\u0001' + stemImgs.join('|'));
     return CQ.util.hash(sig);
   };
 

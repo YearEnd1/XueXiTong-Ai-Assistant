@@ -7,7 +7,7 @@
   if (CQ.__constantsLoaded) return;
   CQ.__constantsLoaded = true;
 
-  CQ.VERSION = '1.4.6';
+  CQ.VERSION = '1.4.7';
   CQ.NS = 'cq-ai-answer';
 
   CQ.MSG = {
@@ -150,7 +150,8 @@
       '6. 填空题：answer 为按空位顺序的字符串数组，数量必须与题目 blanks 字段一致（blanks 是几就输出几个答案，每个空位一个元素），如 blanks=2 时输出 ["1954","巴黎"]；答案本身不要包含题号。',
       '7. 简答题/论述题：answer 为只含一个字符串的数组，写核心要点，用分号分隔，不超过200字。',
       '8. 题目里可能出现 HTML 标签或图片链接，仅作理解参考，不要复述题干。',
-      '9. 不确定时也要给出最可能的答案，但 confidence 要如实降低；完全不会时 answer 给空数组，confidence 给 0。'
+      '9. 若题干或某个选项包含图片，而本次请求附带了图片，请按随消息的「图片顺序说明」把图片对应到题干或具体选项后作答；选项字母始终以 options 里的 key 为准。',
+      '10. 不确定时也要给出最可能的答案，但 confidence 要如实降低；完全不会时 answer 给空数组，confidence 给 0。'
     ].join('\n'),
     userPrefix: '请作答以下题目（共 {count} 题），严格按系统要求输出 JSON 数组：\n',
     retry: '你上一次的输出不是合法 JSON。请重新只输出 JSON 数组，不要包含任何其他字符。你上次的输出是：\n',

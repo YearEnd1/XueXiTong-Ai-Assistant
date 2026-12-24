@@ -18,25 +18,67 @@ function parseExtraHeaders(s) {
   return out;
 }
 
+const MAX_VISION_IMAGES = 24;
+
+/* 按「题干图片 → 各题选项图片」的固定顺序收集本轮要发送的图片，并给每张图一个可读标签。
+ * 模型只看到一串图片，必须同时告诉它每张图对应哪一题/哪个选项，否则纯图片选项无法作答。 */
+function collectVisualImages(questions) {
+  const out = [];
+  const seen = new Set();
+  for (const q of questions || []) {
+    const idx = q.index != null ? q.index : '?';
+    const add = (url, label) => {
+      if (out.length >= MAX_VISION_IMAGES) return;
+      const u = String(url || '').trim();
+      if (!/^(https?:\/\/|data:image\/)/i.test(u)) return;
+      const key = label + '|' + u;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ url: u, label });
+    };
+    const stemImgs = Array.isArray(q.stemImages) ? q.stemImages : [];
+    stemImgs.forEach((u, i) => add(u, `第${idx}题 题干图片${stemImgs.length > 1 ? (i + 1) : ''}`));
+    for (const o of q.options || []) {
+      if (o && o.image) add(o.image, `第${idx}题 选项 ${o.key} 的图片`);
+    }
+    /* 兼容旧版消息里只有扁平 images 数组的情况 */
+    if (!Array.isArray(q.stemImages) && !(q.options || []).some(o => o && o.image)) {
+      (q.images || []).forEach((u, i) => add(u, `第${idx}题 图片${i + 1}（请结合题目文本判断是题干图还是选项图）`));
+    }
+  }
+  return out;
+}
+
+function withImageGuide(text, list) {
+  if (!list.length) return text;
+  return text +
+    '\n\n【图片顺序说明】本次消息按以下顺序附带 ' + list.length + ' 张图片：\n' +
+    list.map((x, i) => `图${i + 1}：${x.label}`).join('\n') +
+    '\n请把每张图片对应到题干或具体选项后再作答；答案里的选项字母必须使用 options 中的 key。';
+}
+
 function buildUserContent(cfg, text, questions) {
   if (!cfg.includeImages || cfg.provider !== 'openai') return text;
-  const imgs = [];
-  for (const q of questions || []) for (const url of (q.images || [])) {
-    if (/^https?:\/\//.test(url) && imgs.length < 20) imgs.push({ type: 'image_url', image_url: { url } });
-  }
-  if (!imgs.length) return text;
-  return [{ type: 'text', text }, ...imgs];
+  const list = collectVisualImages(questions);
+  if (!list.length) return text;
+  return [
+    { type: 'text', text: withImageGuide(text, list) },
+    ...list.map(x => ({ type: 'image_url', image_url: { url: x.url } }))
+  ];
 }
 
 /* Anthropic 视觉：图片以 image 块随题目发送（需模型支持视觉） */
 function buildAnthropicUserContent(cfg, user, questions) {
   if (!cfg.includeImages) return user;
-  const imgs = [];
-  for (const q of questions || []) for (const url of (q.images || [])) {
-    if (/^https?:\/\//.test(url) && imgs.length < 20) imgs.push({ type: 'image', source: { type: 'url', url } });
+  const list = collectVisualImages(questions);
+  if (!list.length) return user;
+  const blocks = [{ type: 'text', text: withImageGuide(user, list) }];
+  for (const x of list) {
+    const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(x.url);
+    if (m) blocks.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+    else blocks.push({ type: 'image', source: { type: 'url', url: x.url } });
   }
-  if (!imgs.length) return user;
-  return [{ type: 'text', text: user }, ...imgs];
+  return blocks;
 }
 
 export async function callOpenAI(cfg, system, user, questions, signal) {

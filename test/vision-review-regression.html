@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>章节测验回顾页 - 图文题目识别回归</title>
+<style>
+body{margin:0;font-family:sans-serif;background:#fff;color:#222}
+.questionLi{padding:16px;border-bottom:1px solid #ddd}
+.mark_letter li{list-style:none;margin:6px 0;padding:6px 10px;border:1px solid #ccd1e6;border-radius:6px}
+.mark_letter img{max-width:180px;max-height:60px}
+.analysis{color:#888}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<!-- 模拟「已完成/查看详情」回顾页：整页根节点同时有 .fanyaMarking.TiMu，
+     题干/选项为 <img data-original>，下方另有我的答案/正确答案/答案解析/AI讲解 区块。
+     这些结果区文本和图片都不应混入题目或发送给模型。 -->
+<div class="fanyaMarking TiMu" id="fanyaMarking">
+  <div class="fanyaMarking_left whiteBg">
+    <h2 class="mark_title">第三章章节测试</h2>
+    <div class="infoHead">题量：3 满分：100.0</div>
+    <div class="mark_table padTop60">
+      <div class="mark_item ans-cc">
+        <h2 class="type_tit">一. 单选题（共 2 题）</h2>
+
+        <div class="marBom60 questionLi scroll_1001" id="question1001" data="1001">
+          <div class="aiArea"><div class="aiAreaContent">
+            <h3 class="mark_name colorDeep">1. <span class="colorShallow">(单选题, 10.0 分)</span>
+              <span class="qtContent"><p><img src="./missing/q1-stem.png" data-original="https://img.example.test/q1-stem.png"><br></p></span>
+            </h3>
+            <ul class="mark_letter colorDeep qtDetail">
+              <li tabindex="0" role="option">A. <p><img src="./missing/q1-a.png" data-original="https://img.example.test/q1-a.png"><br></p></li>
+              <li tabindex="0" role="option">B. <p><img src="./missing/q1-b.png" data-original="https://img.example.test/q1-b.png"><br></p></li>
+              <li tabindex="0" role="option">C. <p>0</p></li>
+              <li tabindex="0" role="option">D. <p>1</p></li>
+            </ul>
+            <div class="mark_answer">
+              <div class="mark_key clearfix">
+                <span class="colorDeep marginRight40 fl"><i class="fontWeight">我的答案:</i><span class="stuAnswerContent">C</span></span>
+                <span class="colorGreen marginRight40 fl"><i class="fontWeight">正确答案:</i><span class="rightAnswerContent">C</span></span>
+              </div>
+              <div class="analysisDiv optionAnalysisDisplayMarker">
+                <div class="analysis"><i>答案解析：</i><span class="qtAnalysis"><p><img src="./missing/q1-analysis.png" data-original="https://img.example.test/q1-analysis.png"><br></p></span></div>
+              </div>
+              <div class="mark_score"><span class="marking_dui" aria-label="答案正确"></span></div>
+            </div>
+          </div>
+          <a href="javascript:;" class="aiAssistant"><span><i>AI讲解</i></span></a>
+          </div>
+        </div>
+
+        <div class="marBom60 questionLi scroll_1002" id="question1002" data="1002">
+          <div class="aiArea"><div class="aiAreaContent">
+            <h3 class="mark_name colorDeep">2. <span class="colorShallow">(单选题, 10.0 分)</span>
+              <span class="qtContent"><p>函数 y = x² 在区间 [-1, 1] 上的最小值是（ ）</p></span>
+            </h3>
+            <ul class="mark_letter colorDeep qtDetail">
+              <li tabindex="0" role="option">A. 0</li>
+              <li tabindex="0" role="option">B. 1</li>
+              <li tabindex="0" role="option">C. 2</li>
+              <li tabindex="0" role="option">D. 3</li>
+            </ul>
+            <div class="mark_answer">
+              <div class="mark_key clearfix">
+                <span class="colorDeep"><i>我的答案:</i><span class="stuAnswerContent">A</span></span>
+                <span class="colorGreen"><i>正确答案:</i><span class="rightAnswerContent">A</span></span>
+              </div>
+              <div class="analysisDiv"><div class="analysis"><i>答案解析：</i><span class="qtAnalysis"><p>平方非负，所以最小值是 0，选 A。</p></span></div></div>
+              <div class="mark_score"><span class="marking_dui"></span></div>
+            </div>
+          </div>
+          <a href="javascript:;" class="aiAssistant"><span><i>AI讲解</i></span></a>
+          </div>
+        </div>
+
+        <h2 class="type_tit">二. 多选题（共 1 题）</h2>
+        <div class="marBom60 questionLi scroll_1003" id="question1003" data="1003">
+          <div class="aiArea"><div class="aiAreaContent">
+            <h3 class="mark_name colorDeep">3. <span class="colorShallow">(多选题, 10.0 分)</span>
+              <span class="qtContent"><p>下列关于计算机存储的说法，正确的有（ ）</p></span>
+            </h3>
+            <ul class="mark_letter colorDeep qtDetail">
+              <li tabindex="0" role="option">A. 1KB = 1024B</li>
+              <li tabindex="0" role="option">B. 1MB = 1024KB</li>
+              <li tabindex="0" role="option">C. 1GB = 1000MB</li>
+              <li tabindex="0" role="option">D. 1TB = 1024GB</li>
+            </ul>
+            <div class="mark_answer">
+              <div class="mark_key clearfix">
+                <span class="colorDeep"><i>我的答案:</i><span class="stuAnswerContent">ABD</span></span>
+                <span class="colorGreen"><i>正确答案:</i><span class="rightAnswerContent">ABD</span></span>
+              </div>
+              <div class="analysisDiv"><div class="analysis"><i>答案解析：</i><span class="qtAnalysis"><p>二进制换算中 1GB = 1024MB。</p></span></div></div>
+            </div>
+          </div>
+          <a href="javascript:;" class="aiAssistant"><span><i>AI讲解</i></span></a>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+  <div class="fanyaMarking_right" id="rightHeight"></div>
+</div>
+</body>
+</html>

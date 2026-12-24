@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "description": "__MSG_extDescription__",
   "default_locale": "zh_CN",
   "minimum_chrome_version": "114",
@@ -62,7 +62,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["icons/*", "src/content/paste-main.js"],
+      "resources": ["icons/*", "src/content/paste-main.js", "src/content/ue-fill-main.js"],
       "matches": ["*://*.chaoxing.com/*", "*://*.chaoxing.cn/*", "*://*.xueyinonline.com/*", "*://*.edu.cn/*"]
     }
   ]

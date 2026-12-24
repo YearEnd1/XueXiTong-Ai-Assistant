@@ -9,7 +9,7 @@
   const U = CQ.util;
   const state = {
     cfg: null, scan: null, det: null, map: new Map(),
-    answering: false, autoSig: null, panelMounted: false, panelClosed: false,
+    answering: false, applying: false, autoSig: null, panelMounted: false, panelClosed: false,
     lastRes: null, lastWasApply: false
   };
 
@@ -187,8 +187,8 @@
       if (!state.map.size) { toast('还没有答案，请先AI 答题', 'err'); return; }
       applyFlow();
     });
-    CQ.panel.on('clear', () => {
-      CQ.filler.clear(state.scan ? state.scan.questions : []);
+    CQ.panel.on('clear', async () => {
+      try { await CQ.filler.clear(state.scan ? state.scan.questions : []); } catch (e) { /* ignore */ }
       state.map = new Map();
       state.lastRes = null;
       state.lastWasApply = false;
@@ -331,7 +331,7 @@
       if (low) toast(`有 ${low} 题置信度过低未填写，点「重试」让 AI 输出最可能答案`, '', { label: '重试', fn: () => retryFlow() });
       else toast(`已生成 ${got}/${qs.length} 题答案`);
     } else {
-      applyFlow();
+      await applyFlow();
     }
     report(null, state.scan, true);
   }
@@ -353,10 +353,20 @@
   }
 
   /* ---------- 回填 / 交卷 ---------- */
-  function applyFlow() {
+  async function applyFlow() {
+    if (state.applying) return;
     if (!masterOn()) { toast('总开关已关闭，回填已暂停', 'err'); return; }
-    const qs = state.scan.questions;
-    const res = CQ.filler.apply(qs, state.map, state.cfg);
+    state.applying = true;
+    let res;
+    try {
+      const qs = state.scan.questions;
+      res = await CQ.filler.apply(qs, state.map, state.cfg);
+    } catch (e) {
+      state.applying = false;
+      toast('回填失败：' + ((e && e.message) || e), 'err');
+      return;
+    }
+    state.applying = false;
     renderResults(res, true);
     const n = res.applied.length;
     const low = res.skipped.filter(it => it.lowConf).length;
@@ -444,7 +454,7 @@
         return;
       }
       if (state.lastWasApply) {
-        applyFlow();
+        await applyFlow();
       } else {
         const res = buildPreview(qs);
         renderResults(res, false);
@@ -558,10 +568,10 @@
         case 'answer': await answerFlow(); break;
         case 'apply':
           if (!state.map.size) r = { ok: false, error: '还没有答案' };
-          else applyFlow();
+          else await applyFlow();
           break;
         case 'clear':
-          CQ.filler.clear(state.scan ? state.scan.questions : []);
+          await CQ.filler.clear(state.scan ? state.scan.questions : []);
           state.map = new Map();
           state.lastRes = null;
           state.lastWasApply = false;

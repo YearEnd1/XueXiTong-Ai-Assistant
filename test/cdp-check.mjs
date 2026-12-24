@@ -51,7 +51,7 @@ const TEST_EXPR = `(async () => {
       [7, { answer: ['\\u6B63\\u786E'], confidence: 0.9 }],
       [8, { answer: ['WWW'], confidence: 0.9 }]
     ]);
-    const res = CQ.filler.apply(scan.questions, map, { minConfidence: 0 });
+    const res = await CQ.filler.apply(scan.questions, map, { minConfidence: 0 });
     out.result = {
       applied: res.applied.map(x => x.index),
       skipped: res.skipped.map(x => x.index + ':' + x.reason),

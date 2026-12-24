@@ -9,6 +9,10 @@
 
   const CHOICE_INPUT = 'input[type=radio],input[type=checkbox]';
   const TEXT_CTRL = 'textarea,input[type=text],input:not([type]),iframe.edui-body-frame,[contenteditable="true"],.edui-container';
+  /* 结果/回顾页的答案、解析、评分、AI 讲解区域：不属于题干 */
+  const ANSWER_AREA_SEL = '.mark_answer,.mark_key,.analysisDiv,.analysis,.mark_score,.mark_judge_item,.aiAssistant,.mark_judge_name,[class*="analysis" i],.edui-editor,.edui-toolbar';
+  /* 真正的「单题」容器特征（不含 .TiMu 这种也会出现在整页根节点上的泛类名） */
+  const SPECIFIC_Q_SEL = '.questionLi,[class*="questionLi"],.singleQuesId,[class*="singleQuesId"],[data-questionid],.question-item,.examQue';
 
   function visible(el) {
     if (!el || !el.isConnected) return false;
@@ -129,14 +133,25 @@
       } catch (e) { /* 非法选择器 */ }
     }
     if (!found.length) return [];
-    return found.filter(x => {
+    /* 结果/回顾页会在整页根节点上挂 .fanyaMarking.TiMu：它包含多个真正的单题容器，
+     * 必须先剔除这类「包含更具体单题容器」的泛化外层包装，否则后面的「只留最外层」
+     * 会把里面全部真实题目过滤掉（10 题只识别 1 题的根因）。 */
+    const pruned = found.filter(x => {
       const el = x.el;
       if (!el.isConnected) return false;
-      if (found.some(o => o !== x && o.el.contains(el))) return false; // 只留最外层
+      if (!el.matches(SPECIFIC_Q_SEL) && el.querySelector(SPECIFIC_Q_SEL)) return false;
+      return true;
+    });
+    if (!pruned.length) return [];
+    return pruned.filter(x => {
+      const el = x.el;
+      if (!el.isConnected) return false;
+      if (pruned.some(o => o !== x && o.el.contains(el))) return false; // 同层级只留最外层
       const text = U.norm(el.innerText || el.textContent || '');
-      if (text.length < 4) return false;
+      const hasImg = !!el.querySelector('img');
+      if (text.length < 4 && !hasImg) return false;
       const hasCtrl = !!el.querySelector(CHOICE_INPUT + ',' + TEXT_CTRL);
-      return hasCtrl || text.length >= 12;
+      return hasCtrl || text.length >= 12 || hasImg;
     });
   }
 
@@ -156,7 +171,7 @@
   /* ---------- 单个容器抽取 ---------- */
   function extractContainer(el, d, strong, includeDivs) {
     const text = U.norm(el.innerText || el.textContent || '');
-    if (text.length < 4) return null;
+    if (text.length < 4 && !el.querySelector('img')) return null;
 
     const optionRows = collectOptionRows(el, includeDivs);
     const options = optionRows.map((row, i) => parseOption(row, i)).filter(Boolean);
@@ -164,14 +179,23 @@
     const inputs = Array.from(el.querySelectorAll(CHOICE_INPUT)); // 学习通常用隐藏 input + 自定义渲染，不能按可见性过滤
     const texts = Array.from(el.querySelectorAll(TEXT_CTRL));
 
-    const stem = cleanStem(deriveStem(el, optionRows));
-    if (!stem || stem.length < 2) return null;
+    const rawStem = deriveStem(el, optionRows);
+    let stem = cleanStem(rawStem);
+    const optionImages = options.map(o => o.image).filter(Boolean);
+    const stemImages = collectImages(el, optionRows);
+    if (!stem || stem.length < 2) {
+      /* 纯图片题干/纯图片选项：文本清洗后为空，但题干或选项里有图时仍是一道可作答的题 */
+      if (!stemImages.length && !optionImages.length) return null;
+      stem = stemImages.length
+        ? '（题干为图片，请结合题干图片作答）'
+        : '（题目内容见选项图片，请结合各选项图片作答）';
+    }
 
     const head = text.slice(0, 90);
     let type = detectType(el, options, head, stem, texts.length);
     const blanks = countBlanks(el, stem, texts);
 
-    const images = collectImages(el);
+    const images = Array.from(new Set(stemImages.concat(optionImages)));
 
     /* 题目可信度校验：过滤视频课/讨论区里被误判为填空题的评论框、提问框等
      * - 有选择题控件（>=2 个选项且带 input） 一定是选择题
@@ -179,12 +203,13 @@
      * - 其余容器若带文本框，必须同时具备题目特征信号（题号/题型/分值/空位等） */
     const hasChoice = options.length >= 2 && inputs.length >= 1;
     const hasText = texts.length > 0;
+    const hasImageOptions = options.length >= 2 && options.some(o => o.image);
     /* 自定义可点击选项（无 input）的题目：有题目信号且能收集到 2 个以上选项行也可采信 */
-    if (!(hasChoice || strong || (hasText && questionSignals(text)) || (options.length >= 2 && questionSignals(text)))) return null;
+    if (!(hasChoice || strong || hasImageOptions || (hasText && questionSignals(text)) || (options.length >= 2 && questionSignals(text)))) return null;
 
     return {
       qid: el.id || el.getAttribute('data-questionid') || el.getAttribute('data-id') || null,
-      type, stem, options, blanks, images,
+      type, stem, options, blanks, images, stemImages,
       el, anchor: el,
       els: { inputs, texts }
     };
@@ -206,7 +231,9 @@
       const sem = [];
       el.querySelectorAll('li[role="checkbox"],li[role="radio"],li[role="option"],li.before-after-checkbox,li.before-after-radio,li[qid][qtype],.option,.answerOption,.mark_item').forEach(r => {
         const t = U.norm(r.innerText || r.textContent || '');
-        if (t.length >= 1 && t.length <= 600) sem.push(r);
+        const hasImg = !!r.querySelector('img');
+        /* 纯图片选项（如「A. <img ...>」）的内联文本可能为空或只剩一个 "A."，也要收集 */
+        if ((t.length >= 1 || hasImg) && t.length <= 600) sem.push(r);
       });
       const innermost = sem.filter(r => !sem.some(o => o !== r && r.contains(o)));
       if (innermost.length >= 2) return innermost;
@@ -230,7 +257,9 @@
 
   function parseOption(row, idx) {
     let text = U.norm(row.innerText || row.textContent || '');
-    if (!text) return null;
+    const img = row.querySelector('img');
+    const image = imageSrc(img);
+    if (!text && !image) return null;
     let key = null;
     const letterEl = row.querySelector('.num_option,.num_option_dx,.optionNum,.num,.letter,.letterNum');
     if (letterEl) {
@@ -261,14 +290,8 @@
         }
       }
     }
-    if (!text) text = '选项 ' + key;
-    const img = row.querySelector('img');
-    let image = null;
-    if (img) {
-      const src = img.currentSrc || img.src || img.getAttribute('data-src') || '';
-      if (src && !/blank|spacer|loading|icon/i.test(src)) image = src;
-    }
-    return { key, label: text, image };
+    if (!text) text = image ? '（图片选项）' : '选项 ' + key;
+    return { key, label: text, image: image || null };
   }
 
   function deriveStem(el, optionRows) {
@@ -280,6 +303,21 @@
         if (i >= 0) text = text.slice(0, i) + ' ' + text.slice(i + t.length);
       }
     }
+    /* 结果/回顾页会显示「我的答案」「正确答案」「答案解析」「AI 讲解」等区块：
+     * 这些都不是题干，逐块从原始文本里扣除，避免混入题干干扰模型作答。 */
+    try {
+      el.querySelectorAll('.mark_answer,.mark_key,.analysisDiv,.analysis,.mark_score,.mark_judge_item,.aiAssistant,.mark_judge_name,[class*="analysis" i],.edui-toolbar').forEach(node => {
+        if (!node.isConnected) return;
+        if (optionRows.some(r => node.contains(r))) return;
+        const t = U.norm(node.innerText || node.textContent || '');
+        if (!t) return;
+        const i = text.indexOf(t);
+        if (i >= 0) text = text.slice(0, i) + ' ' + text.slice(i + t.length);
+      });
+    } catch (e) { /* ignore */ }
+    /* 兜底：若上面按 innerText 精确匹配扣不掉，按答案/解析标记截断 */
+    const cut = text.search(/(?:^|\n|\s)(?:我的答案|正确答案|参考答案|答案解析|试题解析|解析)\s*[:：]|AI\s*讲解/);
+    if (cut >= 0) text = text.slice(0, cut);
     return U.norm(text);
   }
 
@@ -338,14 +376,33 @@
     return Math.max(n, pat, xz, 1);
   }
 
-  function collectImages(el) {
+  /* 图片地址优先取超星懒加载的 data-original（线上可访问的原始 https 地址），
+   * 其次 data-src/currentSrc/src；相对地址解析为绝对地址，过滤图标/占位图。 */
+  function imageSrc(img) {
+    if (!img) return '';
+    const cands = [img.getAttribute && img.getAttribute('data-original'), img.getAttribute && img.getAttribute('data-src'), img.currentSrc, img.src];
+    for (const raw of cands) {
+      let u = String(raw || '').trim();
+      if (!u) continue;
+      if (/^data:image\/(gif|svg)/i.test(u)) continue;
+      if (!/^data:image\//i.test(u) && /blank|spacer|loading|icon/i.test(u)) continue;
+      try { u = new URL(u, location.href).href; } catch (e) { continue; }
+      if (/^https?:/i.test(u) || /^data:image\//i.test(u)) return u;
+    }
+    return '';
+  }
+
+  function collectImages(el, excludeRows) {
     const out = [];
+    const seen = new Set();
     try {
       el.querySelectorAll('img').forEach(img => {
-        const src = img.currentSrc || img.src || img.getAttribute('data-src') || '';
-        if (!src || /^data:image\/(gif|svg)/i.test(src)) return;
-        if (img.naturalWidth > 0 && img.naturalWidth < 40 && img.naturalHeight < 40) return;
-        if (out.length < 6) out.push(src);
+        try { if (img.closest && img.closest(ANSWER_AREA_SEL)) return; } catch (e) { /* ignore */ }
+        if (excludeRows && excludeRows.some(r => r.contains(img))) return;
+        const src = imageSrc(img);
+        if (!src || seen.has(src)) return;
+        if (img.naturalWidth > 0 && img.naturalWidth < 40 && img.naturalHeight > 0 && img.naturalHeight < 40) return;
+        if (out.length < 12) { seen.add(src); out.push(src); }
       });
     } catch (e) { /* ignore */ }
     return out;
@@ -466,9 +523,14 @@
       index: q.index,
       type: q.type,
       stem: q.stem,
-      options: (q.options || []).map(o => ({ key: o.key, label: o.label })),
+      options: (q.options || []).map(o => {
+        const out = { key: o.key, label: o.label };
+        if (o.image) out.image = o.image;
+        return out;
+      }),
       blanks: q.blanks || 0,
-      images: q.images || []
+      images: q.images || [],
+      stemImages: q.stemImages || []
     };
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

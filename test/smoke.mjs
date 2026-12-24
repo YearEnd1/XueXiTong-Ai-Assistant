@@ -3,7 +3,7 @@
 import '../src/common/constants.js';
 import '../src/common/util.js';
 import '../src/common/store.js';
-import { parseAnswerPayload, compareAnswer, probeModels } from '../src/background/adapters.js';
+import { parseAnswerPayload, compareAnswer, probeModels, callOpenAI, callAnthropic } from '../src/background/adapters.js';
 
 const CQ = globalThis.CQ;
 let failed = 0;
@@ -155,11 +155,52 @@ ok('parse: numeric-key object mapping', (() => {
 
 // 14. v1.4.5：粘贴解锁配置 + 重试提示词
 {
-  ok('version: 1.4.6', CQ.VERSION === '1.4.6');
+  ok('version: 1.4.7', CQ.VERSION === '1.4.7');
   ok('config: unlockPaste default on', CQ.DEFAULT_CONFIG.unlockPaste === true);
   ok('normalize: unlockPaste false preserved', CQ.store.normalize({ unlockPaste: false }).unlockPaste === false);
   ok('normalize: unlockPaste default on when omitted', CQ.store.normalize({ unlockPaste: undefined }).unlockPaste === true);
   ok('prompt: retryBest asks for the most likely answer', typeof CQ.PROMPT.retryBest === 'string' && CQ.PROMPT.retryBest.includes('最可能的答案') && CQ.PROMPT.retryBest.includes('重试'));
+}
+
+// 15. v1.4.7：图文消息（OpenAI 兼容 + Anthropic）与含图缓存键
+{
+  const qs = [
+    { index: 5, type: 'single', stem: '如图所示', options: [{ key: 'A', label: '（图片选项）', image: 'https://cdn.example.com/optA.png' }, { key: 'B', label: '（图片选项）', image: 'data:image/png;base64,AAAA' }], stemImages: ['https://cdn.example.com/stem1.png', 'https://cdn.example.com/stem2.png'] },
+    { index: 6, type: 'single', stem: '纯文本题', options: [{ key: 'A', label: 'A 选项' }] },
+    { index: 7, type: 'fill', stem: '图片题', options: [], images: ['https://cdn.example.com/legacy.png'] }
+  ];
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200 }; };
+    const cfg = { provider: 'openai', apiKey: 'sk-test', baseUrl: 'https://gw.example.com/v1', model: 'm', temperature: 0.2, maxTokens: 256, extraHeaders: '', includeImages: true };
+    await callOpenAI(cfg, 'sys', '请解题', qs);
+    const content = calls[0].body.messages[1].content;
+    ok('vision/openai: user content is multimodal array', Array.isArray(content) && content.length === 6);
+    ok('vision/openai: text part keeps prompt and lists image order', content[0].type === 'text' && /【图片顺序说明】/.test(content[0].text) && /图1：第5题 题干图片1/.test(content[0].text) && /图4：第5题 选项 B 的图片/.test(content[0].text) && /图5：第7题 图片1/.test(content[0].text));
+    ok('vision/openai: image parts in order', content.slice(1).map(p => p.type + ':' + p.image_url.url).join('|') === 'image_url:https://cdn.example.com/stem1.png|image_url:https://cdn.example.com/stem2.png|image_url:https://cdn.example.com/optA.png|image_url:data:image/png;base64,AAAA|image_url:https://cdn.example.com/legacy.png');
+    await callOpenAI(cfg, 'sys', '请解题', qs);
+    const c2 = calls[1].body.messages[1].content;
+    ok('vision/openai: image parts carry the image url', typeof c2[1].image_url === 'object' && c2[1].image_url.url === 'https://cdn.example.com/stem1.png');
+    await callOpenAI({ ...cfg, includeImages: false }, 'sys', '请解题', qs);
+    ok('vision/openai: disabled sends plain text only', calls[2].body.messages[1].content === '请解题');
+    await callOpenAI({ ...cfg, provider: 'zen' }, 'sys', '请解题', qs);
+    ok('vision/openai: only openai-compatible provider attaches images', calls[3].body.messages[1].content === '请解题');
+    await callAnthropic({ ...cfg, provider: 'anthropic', baseUrl: 'https://api.example.com' }, 'sys', '请解题', qs);
+    const ac = calls[4].body.messages[0].content;
+    ok('vision/anthropic: user content is multimodal array', Array.isArray(ac) && ac.length === 6 && ac[0].type === 'text' && /【图片顺序说明】/.test(ac[0].text));
+    ok('vision/anthropic: url and base64 sources', ac[1].type === 'image' && ac[1].source.type === 'url' && ac[1].source.url === 'https://cdn.example.com/stem1.png' && ac[4].source.type === 'base64' && ac[4].source.media_type === 'image/png' && ac[4].source.data === 'AAAA');
+    await callAnthropic({ ...cfg, provider: 'anthropic', baseUrl: 'https://api.example.com', includeImages: false }, 'sys', '请解题', qs);
+    ok('vision/anthropic: disabled sends plain text only', calls[5].body.messages[0].content === '请解题');
+  } finally { globalThis.fetch = realFetch; }
+  const plain = { type: 'single', stem: '题干', options: [{ key: 'A', label: '选项A' }] };
+  const withOpt = { ...plain, options: [{ key: 'A', label: '选项A', image: 'https://cdn.example.com/a.png' }] };
+  const withStem = { ...plain, stemImages: ['https://cdn.example.com/s.png'] };
+  ok('cacheKey: image option changes cache key', CQ.store.cacheKeyOf(withOpt) !== CQ.store.cacheKeyOf(plain));
+  ok('cacheKey: stem image changes cache key', CQ.store.cacheKeyOf(withStem) !== CQ.store.cacheKeyOf(plain));
+  ok('cacheKey: same images produce same cache key', CQ.store.cacheKeyOf(withStem) === CQ.store.cacheKeyOf({ ...plain, stemImages: ['https://cdn.example.com/s.png'] }));
+  ok('cacheKey: text-only question key unchanged', CQ.store.cacheKeyOf(plain) === CQ.store.cacheKeyOf({ ...plain, images: [] }));
+  ok('prompt: includes image-first guidance for image-only questions', typeof CQ.PROMPT.system === 'string' && /图片/.test(CQ.PROMPT.system) && /图片顺序说明/.test(CQ.PROMPT.system) && /选项字母/.test(CQ.PROMPT.system));
 }
 console.log(failed ? `SMOKE FAILED: ${failed}` : 'SMOKE ALL PASS');
 process.exit(failed ? 1 : 0);

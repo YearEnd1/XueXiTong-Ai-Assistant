@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  粘贴解锁（隔离世界入口）
+/* 学习通AI助手  粘贴解锁（隔离世界入口）
  * 许多答题页会拦截 paste / beforepaste / onpaste 阻止把 AI 答案粘贴进填空、简答（UEditor iframe）等编辑器。
  * 做法：
  *   1) 把页面主世界脚本 paste-main.js 以 <script src=chrome-extension://…> 注入页面；

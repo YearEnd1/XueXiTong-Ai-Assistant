@@ -4,6 +4,7 @@ import '../src/common/constants.js';
 import '../src/common/util.js';
 import '../src/common/store.js';
 import { parseAnswerPayload, compareAnswer, probeModels, callOpenAI, callAnthropic } from '../src/background/adapters.js';
+import fs from 'node:fs';
 
 const CQ = globalThis.CQ;
 let failed = 0;
@@ -155,7 +156,7 @@ ok('parse: numeric-key object mapping', (() => {
 
 // 14. v1.4.5：粘贴解锁配置 + 重试提示词
 {
-  ok('version: 1.4.9', CQ.VERSION === '1.4.9');
+  ok('version: 1.5.0', CQ.VERSION === '1.5.0');
   ok('config: unlockPaste default on', CQ.DEFAULT_CONFIG.unlockPaste === true);
   ok('normalize: unlockPaste false preserved', CQ.store.normalize({ unlockPaste: false }).unlockPaste === false);
   ok('normalize: unlockPaste default on when omitted', CQ.store.normalize({ unlockPaste: undefined }).unlockPaste === true);
@@ -201,6 +202,34 @@ ok('parse: numeric-key object mapping', (() => {
   ok('cacheKey: same images produce same cache key', CQ.store.cacheKeyOf(withStem) === CQ.store.cacheKeyOf({ ...plain, stemImages: ['https://cdn.example.com/s.png'] }));
   ok('cacheKey: text-only question key unchanged', CQ.store.cacheKeyOf(plain) === CQ.store.cacheKeyOf({ ...plain, images: [] }));
   ok('prompt: includes image-first guidance for image-only questions', typeof CQ.PROMPT.system === 'string' && /图片/.test(CQ.PROMPT.system) && /图片顺序说明/.test(CQ.PROMPT.system) && /选项字母/.test(CQ.PROMPT.system));
+}
+
+// 16. v1.5.0：自动看课默认值、归一化与本地安全边界（默认关闭、倍速白名单、兜底超时夹紧）
+{
+  ok('autoWatch: default off (opt-in)', CQ.DEFAULT_CONFIG.autoWatch === false);
+  ok('autoWatch: doc reader default on, next chapter default off', CQ.DEFAULT_CONFIG.autoWatchDoc === true && CQ.DEFAULT_CONFIG.autoWatchNext === false);
+  ok('autoWatch: default speed 2x, idle timeout 20000ms', CQ.DEFAULT_CONFIG.autoWatchSpeed === 2 && CQ.DEFAULT_CONFIG.autoWatchIdleMs === 20000);
+  const on = CQ.store.normalize({ autoWatch: 1, autoWatchDoc: false, autoWatchNext: 'yes', autoWatchSpeed: '1.5', autoWatchIdleMs: '1500' });
+  ok('autoWatch: normalize preserves opt-in flags and 1.5x', on.autoWatch === true && on.autoWatchDoc === false && on.autoWatchNext === true && on.autoWatchSpeed === 1.5);
+  ok('autoWatch: idle timeout clamped to lower bound 10000ms', on.autoWatchIdleMs === 10000);
+  ok('autoWatch: idle timeout clamped to upper bound 60000ms', CQ.store.normalize({ autoWatchIdleMs: 999999 }).autoWatchIdleMs === 60000);
+  ok('autoWatch: legacy early-v1.5.0 6000ms default migrates to 20000ms', CQ.store.normalize({ autoWatchIdleMs: 6000 }).autoWatchIdleMs === 20000);
+  ok('autoWatch: invalid speed falls back to 2x', CQ.store.normalize({ autoWatchSpeed: '16' }).autoWatchSpeed === 2 && CQ.store.normalize({ autoWatchSpeed: 'fast' }).autoWatchSpeed === 2);
+  const autoSrc = fs.readFileSync(new URL('../src/content/automation.js', import.meta.url), 'utf8');
+  ok('autoWatch: module exposes start/stop/status/taskList and is registered in manifest', ['A.start = function', 'A.stop = function', 'A.status = function', 'A.taskList = function'].every(s => autoSrc.includes(s)) && JSON.stringify(JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).content_scripts).includes('src/content/automation.js'));
+  ok('version: manifest version matches CQ.VERSION 1.5.0', JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).version === CQ.VERSION);
+}
+
+// 17. v1.5.0：悬浮窗手动尺寸（默认自适应 null，合法数值取整，越界夹紧，非法值回退）
+{
+  ok('uiSize: default null (auto compact size)', CQ.DEFAULT_CONFIG.uiSize === null && CQ.store.normalize(null).uiSize === null);
+  const s = CQ.store.normalize({ uiSize: { w: '472.6', h: '340.2' } });
+  ok('uiSize: valid numeric size rounded', s.uiSize && s.uiSize.w === 473 && s.uiSize.h === 340);
+  const lo = CQ.store.normalize({ uiSize: { w: 10, h: 10 } });
+  ok('uiSize: clamped to minimum 300x220', lo.uiSize && lo.uiSize.w === 300 && lo.uiSize.h === 220);
+  const hi = CQ.store.normalize({ uiSize: { w: 99999, h: 99999 } });
+  ok('uiSize: clamped to maximum 900x1000', hi.uiSize && hi.uiSize.w === 900 && hi.uiSize.h === 1000);
+  ok('uiSize: invalid/incomplete values fall back to null', CQ.store.normalize({ uiSize: 'bad' }).uiSize === null && CQ.store.normalize({ uiSize: { w: 400 } }).uiSize === null && CQ.store.normalize({ uiSize: { w: NaN, h: 300 } }).uiSize === null);
 }
 console.log(failed ? `SMOKE FAILED: ${failed}` : 'SMOKE ALL PASS');
 process.exit(failed ? 1 : 0);

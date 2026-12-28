@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>自动看课回归：视频加载超时</title></head>
+<body>
+  <h1>视频任务点（媒体缺失）</h1>
+  <div class="ans-cc" data-jobid="job-empty">
+    <span class="ans-job-icon pending">待完成</span>
+    <iframe id="frame-empty" src="/autowatch-empty.html?name=empty" module="video" data="video" title="无媒体的视频任务"></iframe>
+  </div>
+  <script>
+    mArg = {
+      "attachments": [
+        { "jobid": "job-empty", "job": true, "isPassed": false, "type": "video", "name": "无媒体的视频" }
+      ]
+    };
+  </script>
+</body></html>

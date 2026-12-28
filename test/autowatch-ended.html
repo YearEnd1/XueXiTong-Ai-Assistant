@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>自动看课回归：打开时视频已停在结尾</title>
+<style>
+  body { margin: 24px; font-family: "Microsoft YaHei", sans-serif; color: #1f2937; }
+  video { display: block; width: 560px; height: 220px; background: #000; }
+</style></head>
+<body>
+  <h1>未完成任务：打开页面时视频已经停在结尾</h1>
+  <video id="ended-video" class="vjs-tech" muted playsinline preload="auto">
+    <source src="/tiny-video.mp4" type="video/mp4">
+  </video>
+  <script>
+    window.__events = [];
+    const v = document.getElementById('ended-video');
+    function log(name) {
+      window.__events.push({ name, at: Date.now(), rate: v.playbackRate, muted: v.muted, currentTime: Math.round(v.currentTime * 100) / 100, ended: v.ended, paused: v.paused });
+      v.dataset.testEvents = JSON.stringify(window.__events);
+    }
+    ['loadedmetadata', 'play', 'playing', 'pause', 'ended', 'seeking', 'seeked'].forEach(name => v.addEventListener(name, () => log(name)));
+    v.addEventListener('loadedmetadata', () => { try { v.currentTime = v.duration; } catch (e) {} });
+  </script>
+</body></html>

@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手 - UEditor 主世界桥（外链脚本，由 filler.js 注入）
+/* 学习通AI助手 - UEditor 主世界桥（外链脚本，由 filler.js 注入）
  * 隔离世界拿不到页面上的 window.UE；本脚本运行在页面主世界，负责调用 UE.getEditor(name).setContent(text)。
  * 通信：documentElement 上的 DOM 属性 data-cq-ue-request / data-cq-ue-result + __cq_ue_request 事件。
  * 使用 DOM 属性而不用 CustomEvent.detail，是为了避免 Chrome 隔离世界/主世界之间对象跨世界的权限问题。 */

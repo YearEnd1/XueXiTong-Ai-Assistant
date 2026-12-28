@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  答案回填
+/* 学习通AI助手  答案回填
  * 选择题：点击可见选项行 + 兜底强制选中并派发事件；
  * 填空/简答：UEditor 富文本(iframe/UE API) -> contenteditable -> textarea/input。 */
 (function (root) {

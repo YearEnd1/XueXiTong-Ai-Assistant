@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "1.4.9",
+  "version": "1.5.0",
   "description": "__MSG_extDescription__",
   "default_locale": "zh_CN",
   "minimum_chrome_version": "114",
@@ -12,7 +12,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "学习通 AI 自动答题助手",
+    "default_title": "学习通AI助手",
     "default_popup": "src/popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -57,6 +57,7 @@
         "src/content/paste.js",
         "src/content/panel.js",
         "src/content/panel-proxy.js",
+        "src/content/automation.js",
         "src/content/main.js"
       ]
     }

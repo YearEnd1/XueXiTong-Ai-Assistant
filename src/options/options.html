@@ -2,13 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>设置 - 学习通 AI 自动答题助手</title>
+  <title>设置 - 学习通AI助手</title>
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
   <div class="wrap">
     <header>
-      <h1>学习通 AI 自动答题助手 · 设置</h1>
+      <h1>学习通AI助手 · 设置</h1>
       <p>配置模型 API 与答题行为。设置自动保存；API Key 仅保存在本机浏览器。</p>
     </header>
 
@@ -90,6 +90,23 @@
           <input id="minConfidence" type="number" step="0.05" min="0" max="1">
         </label>
       </div>
+      <div class="subhead">自动看课（视频 / 文档 PPT）</div>
+      <div class="checks">
+        <label><input type="checkbox" id="autoWatch"> 启用自动看课（开启后需在悬浮窗点击「自动看课」才会开始；本功能不使用 AI API）</label>
+        <label><input type="checkbox" id="autoWatchDoc"> 自动看课包含文档 / PPT 阅读（取消则只播放视频）</label>
+        <label><input type="checkbox" id="autoWatchNext"> 本页任务全部完成后尝试进入下一节（默认关；仅点击页面上可用的「下一节」按钮）</label>
+      </div>
+      <div class="grid2">
+        <label>自动看课视频倍速
+          <select id="autoWatchSpeed">
+            <option value="1">1×（原速）</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">自动看课仅在你自己的浏览器中静音播放当前页未完成的视频，并自动翻阅文档 / PPT（依次点「下一页」、滚动到底部）。不绕过平台的任务点校验，不伪造进度；完成后自动依次处理下一个任务点。遇到平台要求人脸识别、答题弹窗、权限校验或需要手动确认的内容时请自行处理。请遵守所在学校与课程的规则。</p>
     </section>
 
     <section>
@@ -98,6 +115,27 @@
         <label><input type="checkbox" id="smartShow"> 智能显示：仅学习通域名或识别到题目的页面自动弹出悬浮窗（其它网站不弹）</label>
         <label><input type="checkbox" id="blockHint"> 在悬浮窗点「⊘」屏蔽站点后，显示可撤销提示条（7 秒内可点「撤销」）</label>
       </div>
+      <div class="subhead">悬浮窗配色</div>
+      <div class="theme-picker">
+        <label>配色方案
+          <select id="panelTheme"></select>
+        </label>
+        <div class="theme-preview-wrap">
+          <span class="theme-preview-label">实时预览</span>
+          <div class="theme-preview" id="themePreview" aria-label="悬浮窗配色预览">
+            <div class="tp-head">
+              <span class="tp-logo">AI</span><span class="tp-name">学习通AI助手</span><span class="tp-pill">已完成</span>
+              <span class="tp-tools"><i class="tp-gear"></i><i>⊘</i><i>−</i><i>×</i></span>
+            </div>
+            <div class="tp-body">
+              <div class="tp-status">已就绪，点击AI 答题开始</div>
+              <div class="tp-tabs"><span class="on">✦ 答题</span><span>▣ 看课</span></div>
+              <div class="tp-btns"><b>AI 答题</b><span>识别</span><span>重试</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="hint">切换后自动保存，学习通页面上的悬浮窗会实时换肤；也可以直接点悬浮窗顶栏的小齿轮打开本设置页。</p>
       <div class="subhead">已屏蔽的网站（这些网站不再自动弹出悬浮窗）</div>
       <ul id="blockedList" class="site-list"></ul>
       <p id="blockedEmpty" class="hint">暂无屏蔽站点。在任意网页悬浮窗右上角点「⊘」即可屏蔽该网站。</p>

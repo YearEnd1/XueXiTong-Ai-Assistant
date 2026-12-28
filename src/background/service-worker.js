@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  后台 Service Worker
+/* 学习通AI助手  后台 Service Worker
  * 职责：配置存取、标签页状态注册、题目缓存、调用模型 API、解析结果 */
 import '../common/constants.js';
 import '../common/util.js';
@@ -21,10 +21,12 @@ async function callProvider(cfg, sys, user, questions, signal) {
 }
 
 chrome.tabs.onRemoved.addListener(tabId => {
-  chrome.storage.session.get('cqTabs').then(d => {
+  chrome.storage.session.get(['cqTabs', 'cqAutoIntent']).then(d => {
     const tabs = { ...(d.cqTabs || {}) };
     delete tabs[tabId];
-    return chrome.storage.session.set({ cqTabs: tabs });
+    const intents = { ...(d.cqAutoIntent || {}) };
+    delete intents[tabId];
+    return chrome.storage.session.set({ cqTabs: tabs, cqAutoIntent: intents });
   }).catch(() => {});
 });
 
@@ -64,6 +66,29 @@ async function handle(type, msg, sender) {
     case CQ.MSG.AGG_APPLY: return aggApply(msg, sender);
     case CQ.MSG.AGG_CLEAR: return aggClear(msg, sender);
     case CQ.MSG.AGG_SUBMIT: return aggSubmit(msg, sender);
+    case CQ.MSG.AUTO_PROGRESS: {
+      const tabId = sender.tab && sender.tab.id;
+      if (tabId) {
+        try { chrome.tabs.sendMessage(tabId, { type: CQ.MSG.AUTO_STATUS, status: msg.status || null, text: msg.text || '' }, { frameId: 0 }).catch(() => {}); } catch (e) {}
+      }
+      return { ok: true };
+    }
+    case CQ.MSG.AUTO_INTENT_SET: {
+      const tabId = sender.tab && sender.tab.id;
+      if (!tabId) return { ok: false };
+      const data = await chrome.storage.session.get('cqAutoIntent');
+      const map = data.cqAutoIntent || {};
+      if (msg.armed) map[tabId] = { armed: true, at: Date.now() }; else delete map[tabId];
+      await chrome.storage.session.set({ cqAutoIntent: map });
+      return { ok: true };
+    }
+    case CQ.MSG.AUTO_INTENT_GET: {
+      const tabId = sender.tab && sender.tab.id;
+      if (!tabId) return { ok: true, armed: false };
+      const data = await chrome.storage.session.get('cqAutoIntent');
+      const rec = data.cqAutoIntent && data.cqAutoIntent[tabId];
+      return { ok: true, armed: !!(rec && rec.armed) };
+    }
     case 'CQ_PANEL_RELAY': return panelRelay(msg, sender);
     case CQ.MSG.OPEN_OPTIONS: chrome.runtime.openOptionsPage(); return null;
     default: return null;

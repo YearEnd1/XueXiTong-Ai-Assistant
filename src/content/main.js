@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  页面主流程
+/* 学习通AI助手  页面主流程
  * 识别 -> 上报后台 -> (自动/手动)AI 答题 -> 预览/回填 -> (可选)交卷 */
 (function (root) {
   'use strict';
@@ -10,7 +10,7 @@
   const state = {
     cfg: null, scan: null, det: null, map: new Map(),
     answering: false, applying: false, autoSig: null, panelMounted: false, panelClosed: false,
-    lastRes: null, lastWasApply: false, localScan: null, agg: null
+    lastRes: null, lastWasApply: false, localScan: null, agg: null, autoStatus: null
   };
 
   const isTop = root.top === root; // 仅顶层窗口常驻悬浮窗
@@ -62,10 +62,10 @@
     started = true;
     applyPasteUnlock();
     let det = { isAnswerPage: false, kind: '未知页面' };
-    try { det = CQ.extractor.detectPage(document); } catch (e) { /* 识别异常也保留面板 */ }
-    state.det = det;
     let scan = null;
     try { scan = CQ.extractor.scan(document); } catch (e) { scan = { questions: [], kind: '识别异常' }; }
+    try { det = CQ.extractor.detectPage(document, scan); } catch (e) { /* 识别异常也保留面板 */ }
+    state.det = det;
     state.localScan = scan;
     state.scan = scan;
     // 悬浮窗仲裁：每个标签页只显示一个面板（题目最多的框架优先，无题时顶层常驻）
@@ -73,7 +73,7 @@
     const wait = !isTop ? 300 : (scan.questions.length ? 0 : 600);
     setTimeout(() => decidePanel(), wait);
 
-    const mo = new MutationObserver(U.debounce(() => rescan(), 1200));
+    const mo = new MutationObserver(U.debounce(() => { try { CQ.extractor.invalidate(document); } catch (e) { /* ignore */ } rescan(); }, 1200));
     mo.observe(document.documentElement, { childList: true, subtree: true });
 
     if (state.cfg.autoAnswer && state.cfg.masterEnabled !== false && state.scan.questions.length) {
@@ -87,7 +87,17 @@
   function onStorageChanged(changes, area) {
     if (area !== 'local' || !changes.cqConfig) return;
     state.cfg = CQ.store.normalize(changes.cqConfig.newValue);
+    // 配色只作用于已挂载的悬浮窗，不重建 DOM、不动位置；无论面板由哪个脚本挂载都立即生效
+    if (CQ.panel && CQ.panel.mounted && CQ.panel.mounted() && CQ.panel.setTheme) CQ.panel.setTheme(state.cfg && state.cfg.panelTheme);
     applyPasteUnlock();
+    if ((state.cfg.autoWatch === false || state.cfg.masterEnabled === false) && CQ.autoWatch && CQ.autoWatch.status().active) {
+      CQ.autoWatch.stop();
+      state.autoStatus = { active: false, status: 'stopped', message: '已暂停自动看课' };
+      if (state.panelMounted) updateAutoPanel(state.autoStatus);
+    } else if (CQ.autoWatch && CQ.autoWatch.setSpeed && CQ.autoWatch.status().active) {
+      // 自动看课运行中修改设置页的倍速：立刻传给当前播放器，无需停止再重启
+      CQ.autoWatch.setSpeed(state.cfg.autoWatchSpeed);
+    }
     if (isBlockedSite()) { if (state.panelMounted) unmountPanel(); return; }
     if (!started) { start(); return; }
     if (state.panelMounted) updateUi();
@@ -112,6 +122,7 @@
     CQ.panel.onClose = () => { state.panelMounted = false; state.panelClosed = true; };
     bindPanel();
     updateUi();
+    updateAutoPanel(state.autoStatus || { active: false, status: 'idle' });
   }
 
   function unmountPanel() {
@@ -211,10 +222,11 @@
   function sigOf(qs) { return qs.map(q => q.stem.slice(0, 80)).join('|'); }
 
   async function rescan() {
+    try { CQ.extractor.invalidate(document); } catch (e) { /* ignore */ }
     let det = { isAnswerPage: false, kind: '未知页面' };
-    try { det = CQ.extractor.detectPage(document); } catch (e) { /* ignore */ }
     let scan;
     try { scan = CQ.extractor.scan(document); } catch (e) { scan = { questions: [], kind: '识别异常' }; }
+    try { det = CQ.extractor.detectPage(document, scan); } catch (e) { /* ignore */ }
     const prevLocal = state.localScan ? state.localScan.questions.length : -1;
     state.localScan = scan;
     state.det = det;
@@ -242,6 +254,8 @@
   }
 
   function updateUi() {
+    if (CQ.panel.setTheme) CQ.panel.setTheme(state.cfg && state.cfg.panelTheme);
+    if (CQ.panel.setAutoSpeed) CQ.panel.setAutoSpeed(state.cfg && state.cfg.autoWatchSpeed);
     if (CQ.panel.setPasteUnlocked) CQ.panel.setPasteUnlocked(!isBlockedSite() && !!state.cfg && state.cfg.unlockPaste !== false);
     const qs = state.scan ? state.scan.questions : [];
     if (!qs.length) {
@@ -276,6 +290,25 @@
     CQ.panel.on('block', () => blockSite());
     CQ.panel.on('retry', idxs => retryFlow(idxs));
     CQ.panel.on('paste', () => togglePasteUnlock());
+    CQ.panel.on('autowatch', toggleAutoWatch);
+  }
+
+  function updateAutoPanel(st) {
+    state.autoStatus = st || { active: false, status: 'idle' };
+    if (state.panelMounted && CQ.panel.setAutoStatus) CQ.panel.setAutoStatus(state.autoStatus);
+  }
+
+  async function toggleAutoWatch() {
+    if (!CQ.autoWatch) { toast('自动看课模块未加载', 'err'); return; }
+    const cur = CQ.autoWatch.status();
+    if (cur.active) {
+      await CQ.autoWatch.stop();
+      updateAutoPanel({ active: false, status: 'stopped', message: '已暂停自动看课' });
+      toast('已暂停自动看课');
+      return;
+    }
+    const r = await CQ.autoWatch.start();
+    if (r && r.status) updateAutoPanel(r.status);
   }
 
   /* ---------- 粘贴解锁（默认自动解除网页对粘贴的限制；可在悬浮窗点「粘贴」临时开关） ---------- */
@@ -728,6 +761,10 @@
   }
 
   function onMessage(msg, sender, sendResponse) {
+    if (msg && msg.type === CQ.MSG.AUTO_STATUS) {
+      if (isTop) updateAutoPanel(msg.status || { active: false, status: 'idle' });
+      return;
+    }
     if (!msg || msg.type !== CQ.MSG.PAGE_CMD) return;
     (async () => {
       let r = { ok: true };

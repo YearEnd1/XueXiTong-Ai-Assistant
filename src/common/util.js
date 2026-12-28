@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  通用工具函数 */
+/* 学习通AI助手  通用工具函数 */
 (function (root) {
   'use strict';
   const CQ = (root.CQ = root.CQ || {});

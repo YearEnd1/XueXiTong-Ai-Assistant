@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  配置与缓存存取（chrome.storage） */
+/* 学习通AI助手  配置与缓存存取（chrome.storage） */
 (function (root) {
   'use strict';
   const CQ = (root.CQ = root.CQ || {});
@@ -23,6 +23,22 @@
     cfg.smartShow = cfg.smartShow !== false;
     cfg.blockHint = cfg.blockHint !== false;
     cfg.unlockPaste = cfg.unlockPaste !== false;
+    cfg.autoWatch = !!cfg.autoWatch;
+    cfg.autoWatchDoc = cfg.autoWatchDoc !== false;
+    cfg.autoWatchNext = !!cfg.autoWatchNext;
+    cfg.autoWatchSpeed = [1, 1.25, 1.5, 2].includes(parseFloat(cfg.autoWatchSpeed)) ? parseFloat(cfg.autoWatchSpeed) : 2;
+    // 早期 v1.5.0 构建把 6000ms 作为默认值保存过；真实站点加载较慢，这里自动迁移到新的 20000ms
+    const rawIdle = parseInt(cfg.autoWatchIdleMs, 10);
+    cfg.autoWatchIdleMs = Math.min(60000, Math.max(10000, rawIdle === 6000 ? 20000 : (rawIdle || 20000)));
+    // 悬浮窗手动尺寸：只接受有效数字，并限制在可用的最小/最大范围内（视口边界在面板挂载时再钳制）
+    const uiSize = cfg.uiSize;
+    const uiW = uiSize && Number(uiSize.w), uiH = uiSize && Number(uiSize.h);
+    cfg.uiSize = uiSize && Number.isFinite(uiW) && Number.isFinite(uiH) && uiW > 0 && uiH > 0
+      ? { w: Math.min(900, Math.max(300, Math.round(uiW))), h: Math.min(1000, Math.max(220, Math.round(uiH))) }
+      : null;
+    // 悬浮窗配色：只接受内置主题 id，旧版本/异常值回退到默认松柏配色
+    const themeIds = Array.isArray(CQ.PANEL_THEME_IDS) ? CQ.PANEL_THEME_IDS : [];
+    cfg.panelTheme = themeIds.includes(cfg.panelTheme) ? cfg.panelTheme : 'sage';
     return cfg;
   };
 

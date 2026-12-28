@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>自动看课回归：任务点</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; margin: 24px; background: #f3f6fb; color: #1f2937; }
+  .chapter_item { background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 14px; margin: 0 0 16px; max-width: 900px; }
+  .chapter_item h3 { margin: 0 0 10px; font-size: 16px; }
+  iframe { width: 640px; height: 300px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; }
+  .ans-attach-ct { display: block; }
+  .ans-job-icon { width: 12px; height: 12px; margin-left: 8px; display: inline-block; border-radius: 50%; background: #f59e0b; }
+  .ans-job-icon-clear { opacity: 0.9; }
+  .ans-attach-ct.ans-job-finished .ans-job-icon { background: #22c55e; }
+  #next-btn { margin-top: 10px; }
+</style></head>
+<body>
+  <h1>第一章 章节测验与任务点（自动看课测试）</h1>
+  <div class="chapter_item">
+    <h3>已完成的视频（应跳过）</h3>
+    <div class="ans-attach-ct ans-job-finished">
+      <div class="ans-cc">
+        <div class="ans-job-icon ans-job-video ans-job-icon-clear" title="任务点"></div>
+        <iframe id="frame-done" src="/autowatch-video.html?name=done" module="video" data="{&quot;jobid&quot;:&quot;job-done&quot;,&quot;type&quot;:&quot;video&quot;}" title="已完成视频"></iframe>
+      </div>
+    </div>
+  </div>
+  <div class="chapter_item">
+    <h3>待完成视频：极限与连续</h3>
+    <div class="ans-attach-ct">
+      <div class="ans-cc">
+        <div class="ans-job-icon ans-job-video ans-job-icon-clear" aria-label="任务点未完成"></div>
+        <iframe id="frame-video" src="/autowatch-video.html?name=video" module="video" data="{&quot;jobid&quot;:&quot;job-video&quot;,&quot;type&quot;:&quot;video&quot;}" title="待完成视频"></iframe>
+      </div>
+    </div>
+  </div>
+  <div class="chapter_item">
+    <h3>待完成文档：课程讲义 PPT</h3>
+    <div class="ans-attach-ct">
+      <div class="ans-cc">
+        <div class="ans-job-icon ans-job-doc ans-job-icon-clear" aria-label="任务点未完成"></div>
+        <iframe id="frame-doc" src="/autowatch-doc.html?name=doc" module="doc" data="{&quot;jobid&quot;:&quot;job-doc&quot;,&quot;type&quot;:&quot;doc&quot;}" title="待完成文档"></iframe>
+      </div>
+    </div>
+  </div>
+  <button id="prevNextFocusNext" class="nextBtn" style="display:none">下一节</button>
+  <script>
+    mArg = {
+      "attachments": [
+        { "job": true, "isPassed": true, "property": { "jobid": "job-done" }, "type": "video", "name": "已完成视频" },
+        { "job": true, "isPassed": false, "property": { "jobid": "job-video" }, "type": "video", "name": "待完成视频" },
+        { "job": true, "isPassed": false, "property": { "jobid": "job-doc" }, "type": "doc", "name": "待完成文档" }
+      ]
+    };
+  </script>
+</body></html>

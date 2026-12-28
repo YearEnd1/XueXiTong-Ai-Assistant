@@ -41,5 +41,26 @@ button.primary:hover { background: #1d4ed8; }
 .site-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; }
 .site-list li code { font-size: 12px; }
 .site-list li button { padding: 4px 10px; font-size: 12px; }
+/* 悬浮窗配色：下拉框 + 实时小预览（颜色变量由 options.js 按 CQ.PANEL_THEMES 写入） */
+.theme-picker { display: grid; grid-template-columns: minmax(170px, 220px) minmax(0, 1fr); gap: 14px; align-items: start; margin: 4px 0 0; }
+.theme-preview-wrap { display: flex; flex-direction: column; gap: 4px; max-width: 390px; }
+.theme-preview-label { font-size: 11px; color: #64748b; line-height: 1.2; }
+.theme-preview { overflow: hidden; border-radius: 12px; border: 1px solid var(--card-border, #C9D6CE); background: var(--main, #F4F5F0); box-shadow: var(--card-shadow, 0 8px 20px rgba(28,51,43,.12)); color: var(--ink, #26352F); }
+.tp-head { display: flex; align-items: center; gap: 5px; padding: 6px 9px; background: var(--secondary-deep, #2B4D43); color: var(--head-fg, #F5F9F6); }
+.tp-logo { display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 19px; border-radius: 5px; border: 1px solid var(--pill-border, rgba(255,255,255,.16)); background: var(--pill-bg, rgba(255,255,255,.10)); color: var(--pill-fg, #EAF3EE); font-size: 8px; font-weight: 800; flex: 0 0 auto; }
+.tp-name { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tp-pill { font-size: 9px; line-height: 14px; padding: 1px 6px; border-radius: 999px; white-space: nowrap; font-weight: 700; background: var(--pill-ok-bg, #DCEBE2); color: var(--pill-ok-fg, #245346); }
+.tp-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; }
+.tp-tools i { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 16px; font-style: normal; opacity: .85; }
+.tp-tools .tp-gear { width: 10px; height: 10px; margin: 0 2px; border: 2px dotted currentColor; border-radius: 50%; }
+.tp-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; }
+.tp-status { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--ok-fg, #2D6654); }
+.tp-status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ok-dot, #4C8C79); flex: 0 0 auto; }
+.tp-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--tabs-border, #D8E2DB); border-radius: 8px; background: var(--secondary, #E5ECE6); color: var(--tab-fg, #68766F); font-size: 11px; text-align: center; }
+.tp-tabs span { padding: 3px 4px; border-radius: 5px; }
+.tp-tabs .on { background: var(--active-tab-bg, #FFFFFF); color: var(--accent-ink, #884429); font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent, #B65A36); }
+.tp-btns { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 4px; font-size: 11px; text-align: center; }
+.tp-btns b, .tp-btns span { padding: 4px; border-radius: 6px; border: 1px solid var(--btn-border, #D4DED6); background: var(--btn-bg, #FFFFFF); color: var(--btn-fg, #34483F); font-weight: 600; }
+.tp-btns b { background: var(--accent, #B65A36); border-color: var(--accent, #B65A36); color: var(--on-accent, #FFFFFF); }
 footer { text-align: center; font-size: 11px; color: #94a3b8; }
-@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .theme-picker { grid-template-columns: 1fr; } .theme-preview-wrap { max-width: 100%; } }

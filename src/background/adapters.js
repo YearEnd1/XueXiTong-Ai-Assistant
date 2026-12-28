@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  模型 API 适配器（后台 Service Worker 内运行） */
+/* 学习通AI助手  模型 API 适配器（后台 Service Worker 内运行） */
 import '../common/constants.js';
 import '../common/util.js';
 const CQ = globalThis.CQ;

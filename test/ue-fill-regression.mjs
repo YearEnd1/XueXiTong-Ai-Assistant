@@ -46,7 +46,7 @@ const proc = spawn(EDGE, [
   '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
   '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1280,900',
   `--disable-extensions-except=${root}`, `--load-extension=${root}`,
-  '--host-resolver-rules=MAP mooc1.chaoxing.com 127.0.0.1',
+  '--no-proxy-server', '--host-resolver-rules=MAP mooc1.chaoxing.com 127.0.0.1',
   'about:blank',
 ], { stdio: 'ignore' });
 

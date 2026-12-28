@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  跨框架悬浮窗代理
+/* 学习通AI助手  跨框架悬浮窗代理
  * 章节测验等页面把题目放在子 iframe 中，而 position:fixed 的面板会被 iframe 视口裁剪。
  * 这里让顶层 frame 渲染真实面板、题目所在子 frame 只发指令/接收 UI 更新；
  * 跨框架消息全部经 chrome.runtime 由后台 service worker 定向中继，不经过页面 window.postMessage。 */

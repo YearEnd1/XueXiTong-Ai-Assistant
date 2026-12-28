@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>任务点视频</title>
+<style>
+  body { margin: 0; padding: 12px; font-family: "Microsoft YaHei", sans-serif; background: #0f172a; color: #e2e8f0; }
+  h4 { margin: 0 0 8px; font-size: 13px; font-weight: 500; }
+  video { display: block; width: 100%; max-width: 560px; height: 220px; background: #000; border-radius: 6px; }
+</style></head>
+<body>
+  <h4>学习通任务点视频（本地回归样本，5 秒）</h4>
+  <video id="lesson-video" class="vjs-tech" muted playsinline preload="auto" controls>
+    <source src="/tiny-video.mp4" type="video/mp4">
+  </video>
+  <script>
+    window.__events = [];
+    const v = document.getElementById('lesson-video');
+    function log(name) {
+      window.__events.push({ name, at: Date.now(), rate: v.playbackRate, muted: v.muted, currentTime: Math.round(v.currentTime * 100) / 100, duration: isFinite(v.duration) ? v.duration : null, paused: v.paused, ended: v.ended });
+      v.dataset.testEvents = JSON.stringify(window.__events);
+    }
+    ['loadedmetadata', 'play', 'playing', 'pause', 'ended', 'seeked', 'ratechange'].forEach(name => v.addEventListener(name, () => log(name)));
+    v.addEventListener('error', () => { window.__events.push({ name: 'error', code: v.error ? v.error.code : -1 }); v.dataset.testEvents = JSON.stringify(window.__events); });
+  </script>
+</body></html>

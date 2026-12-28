@@ -6,9 +6,9 @@ const MSG = {
 };
 const send = m => chrome.runtime.sendMessage(m);
 
-const TEXT_FIELDS = ['provider', 'model', 'baseUrl', 'apiKey', 'extraHeaders', 'systemPrompt'];
-const NUM_FIELDS = ['temperature', 'maxTokens', 'timeoutMs', 'batchSize', 'requestDelayMs', 'minConfidence'];
-const BOOL_FIELDS = ['masterEnabled', 'autoDetect', 'autoAnswer', 'previewFirst', 'enableCache', 'verifyAnswers', 'includeImages', 'autoSubmit', 'autoNext', 'smartShow', 'blockHint', 'unlockPaste'];
+const TEXT_FIELDS = ['provider', 'model', 'baseUrl', 'apiKey', 'extraHeaders', 'systemPrompt', 'panelTheme'];
+const NUM_FIELDS = ['temperature', 'maxTokens', 'timeoutMs', 'batchSize', 'requestDelayMs', 'minConfidence', 'autoWatchSpeed'];
+const BOOL_FIELDS = ['masterEnabled', 'autoDetect', 'autoAnswer', 'previewFirst', 'enableCache', 'verifyAnswers', 'includeImages', 'autoSubmit', 'autoNext', 'smartShow', 'blockHint', 'unlockPaste', 'autoWatch', 'autoWatchDoc', 'autoWatchNext'];
 
 const PROVIDER_ORDER = ['openai', 'anthropic', 'zen', 'kilo', 'workbuddy'];
 const PROVIDER_LABELS = {
@@ -35,10 +35,43 @@ async function init() {
   TEXT_FIELDS.forEach(f => { if (f !== 'model') document.getElementById(f).value = cfg[f] ?? ''; });
   NUM_FIELDS.forEach(f => { document.getElementById(f).value = cfg[f] ?? ''; });
   BOOL_FIELDS.forEach(f => { document.getElementById(f).checked = !!cfg[f]; });
+  populateThemeOptions();
   populateModelOptions();
   updateVisionHint();
   renderBlockedSites();
   attach();
+}
+
+/* ---------- 悬浮窗配色：下拉框 + 实时预览 ---------- */
+function panelThemeList() {
+  const list = (globalThis.CQ && Array.isArray(CQ.PANEL_THEMES)) ? CQ.PANEL_THEMES : [];
+  return list.length ? list : [{ id: 'sage', label: '松柏（默认）', colors: {} }];
+}
+
+function renderThemePreview(id) {
+  const list = panelThemeList();
+  const theme = list.find(t => t.id === id) || list[0];
+  const preview = document.getElementById('themePreview');
+  if (!preview) return;
+  preview.dataset.theme = theme.id;
+  const colors = theme.colors || {};
+  Object.keys(colors).forEach(k => preview.style.setProperty('--' + k, colors[k]));
+}
+
+function populateThemeOptions() {
+  const sel = document.getElementById('panelTheme');
+  if (!sel) return;
+  const list = panelThemeList();
+  const cur = String((cfg && cfg.panelTheme) || 'sage');
+  sel.innerHTML = '';
+  list.forEach(theme => {
+    const opt = document.createElement('option');
+    opt.value = theme.id;
+    opt.textContent = theme.label;
+    sel.appendChild(opt);
+  });
+  sel.value = list.some(t => t.id === cur) ? cur : list[0].id;
+  renderThemePreview(sel.value);
 }
 
 function collect() {
@@ -259,6 +292,8 @@ function attach() {
   document.getElementById('model').addEventListener('change', onModelChange);
   document.getElementById('provider').addEventListener('change', onProviderChange);
   document.getElementById('includeImages').addEventListener('change', updateVisionHint);
+  const themeSel = document.getElementById('panelTheme');
+  if (themeSel) themeSel.addEventListener('change', () => renderThemePreview(themeSel.value));
 
   // 其它标签页/悬浮窗改动了配置（例如屏蔽了某个网站、探测了模型）时同步刷新
   try {
@@ -271,6 +306,14 @@ function attach() {
         if (cfg) cfg = { ...cfg, blockedSites: next };
         renderBlockedSites();
       }
+      const themeIds = panelThemeList().map(t => t.id);
+      const nextTheme = themeIds.includes(nv.panelTheme) ? nv.panelTheme : 'sage';
+      const themeSel2 = document.getElementById('panelTheme');
+      if (themeSel2 && themeSel2.value !== nextTheme) {
+        themeSel2.value = nextTheme;
+        renderThemePreview(nextTheme);
+      }
+      if (cfg && cfg.panelTheme !== nextTheme) cfg = { ...cfg, panelTheme: nextTheme };
     });
   } catch (e) { /* ignore */ }
 

@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  粘贴解锁（页面主世界脚本）
+/* 学习通AI助手  粘贴解锁（页面主世界脚本）
  * 由 paste.js 通过 <script src=chrome-extension://.../paste-main.js> 注入页面主世界执行。
  * 在 window 捕获阶段监听 paste：仅当目标是可编辑元素（contenteditable / textarea / 文本类 input）时，
  * 调用 stopImmediatePropagation() 阻止页面后续（document / 目标 / 冒泡阶段）的拦截处理器，

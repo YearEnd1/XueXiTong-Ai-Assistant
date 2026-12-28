@@ -1,6 +1,6 @@
 # 隐私政策 / Privacy Policy
 
-**学习通 AI 自动答题助手**（Chaoxing AI Auto Answer Assistant）
+**学习通AI助手**（Chaoxing AI Assistant）
 生效日期：2026-12-23
 
 本扩展由个人开发者（GitHub 用户 [YearEnd1](https://github.com/YearEnd1)）以开源项目形式提供，源代码公开在
@@ -16,6 +16,7 @@
 - **配置与密钥**：API 地址、API Key、模型、提示词、开关、已屏蔽网站等设置保存在你浏览器的本地存储（`chrome.storage.local`）中，不会上传给开发者。
 - **答案缓存**：为加快重复题目的响应，生成过的答案会以本地缓存形式保存在 `chrome.storage.local`，可在设置页“清空题库缓存”中随时清除。
 - **剪贴板**：仅当你点击面板上的“复制”或“复制全部”时，才会把答案文本写入系统剪贴板；扩展不读取剪贴板内容。
+- **自动看课（v1.5.0，默认关闭）**：开启后扩展仅在本地读取课程页上的状态标记、可见的 `<video>` 元素与文档翻页按钮，把进度和运行状态保存在内存 / `chrome.storage.local` 并通过当前标签页的扩展内部消息在顶层与题目 iframe 间转发；不会把这些看课记录发送给开发者或任何外部服务器，也不会注入或请求远程脚本。
 - **无追踪**：本扩展不含统计、遥测、广告或追踪代码，不向开发者或任何第三方出售、共享个人数据。
 
 ### 3. 权限用途说明
@@ -50,6 +51,7 @@ This is a study-assistance browser extension. On Chaoxing (超星/学习通) ans
 - **Settings and keys**: API base URL, API key, model, prompts, switches and blocked sites are kept in your browser's local storage (`chrome.storage.local`) and are never sent to the developer.
 - **Answer cache**: Generated answers may be cached locally in `chrome.storage.local` to speed up repeated questions; you can clear it at any time in the extension settings.
 - **Clipboard**: The extension writes answer text to the clipboard only when you click “复制 / Copy” or “复制全部 / Copy all”. It never reads clipboard contents.
+- **Auto Watch (v1.5.0, off by default)**: When enabled, the extension reads task markers, visible `<video>` elements and document page-turn buttons locally on the course page. Its progress/status lives in memory / `chrome.storage.local` and is relayed between the top frame and task iframes only through extension-internal messages in the current tab. No viewing records are sent to the developer or any external server, and no remote script is injected or fetched.
 - **No tracking**: There is no analytics, telemetry, advertising or tracking code, and no personal data is sold or shared by the developer.
 
 ### 3. Permissions

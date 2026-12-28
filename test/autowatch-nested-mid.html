@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>自动看课回归：中间任务点卡片</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; margin: 16px; color: #1f2937; }
+  .ans-cc { border: 1px solid #dbe3ee; border-radius: 10px; padding: 12px; }
+  .ans-job-icon { font-size: 12px; margin-left: 8px; }
+  .pending { color: #b45309; }
+  iframe { display: block; width: 100%; height: 300px; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 10px; background: #0f172a; }
+</style></head>
+<body>
+  <h3>待完成视频：任务点卡片嵌在内容 iframe 中</h3>
+  <div class="ans-cc" data-jobid="job-nested-video">
+    <span class="ans-job-icon pending" aria-label="任务点未完成">未完成</span>
+    <iframe id="frame-player" src="/autowatch-video.html?name=nplayer" module="video" data="video" title="嵌套视频"></iframe>
+  </div>
+  <script>
+    mArg = {
+      "attachments": [
+        { "job": true, "isPassed": "false", "property": { "jobid": "job-nested-video" }, "type": "video", "name": "嵌套待完成视频" }
+      ]
+    };
+  </script>
+</body></html>

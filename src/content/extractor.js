@@ -1,4 +1,4 @@
-/* 学习通 AI 自动答题助手  题目识别与抽取
+/* 学习通AI助手  题目识别与抽取
  * 兼容超星作业(doHomeWorkNew / mooc2/dowork)、考试(reVersionTestStartNew)、
  * 章节测验、作业预览等页面结构；多策略 + 通用兜底。 */
 (function (root) {
@@ -36,8 +36,8 @@
     return '学习通答题页';
   }
 
-  E.detectPage = function (rootEl) {
-    const r = E.scan(rootEl || document);
+  E.detectPage = function (rootEl, prescan) {
+    const r = prescan || E.scan(rootEl || document);
     const u = location.href || '';
     const urlHit = CQ.URL_RULES.some(x => x.re.test(u));
     const domHit = r.questions.length >= 1 &&
@@ -52,10 +52,47 @@
     };
   };
 
-  /* ---------- 主扫描 ---------- */
+  /* ---------- 主扫描 ----------
+   * 性能说明：scanDom 只遍历一次主容器；兜底信号扫描由 TreeWalker 先按文本命中，
+   * 只验证命中节点的少量祖先，不再对页面里每个 div/li/p 调用 innerText。
+   * 同一文档在 DOM 未变化时复用上一次结果（MutationObserver 自动失效，也可显式 invalidate）。 */
+  const scanRevision = new WeakMap();
+  const scanMemo = new WeakMap();
+  const observedDocs = new WeakMap();
+
+  function ensureObserver(d) {
+    if (observedDocs.has(d)) return;
+    try {
+      if (d.nodeType !== 9 || typeof MutationObserver === 'undefined' || !d.documentElement) return;
+      const mo = new MutationObserver(() => {
+        scanRevision.set(d, (scanRevision.get(d) || 0) + 1);
+      });
+      mo.observe(d.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
+      observedDocs.set(d, mo);
+    } catch (e) { /* ignore */ }
+  }
+
+  E.invalidate = function (rootEl) {
+    try {
+      const d = (rootEl && rootEl.ownerDocument) || rootEl || document;
+      if (d && d.nodeType === 9) scanRevision.set(d, (scanRevision.get(d) || 0) + 1);
+    } catch (e) { /* ignore */ }
+  };
+
   E.scan = function (rootEl) {
     const d = rootEl || document;
     if (!d.querySelectorAll) return { kind: pageKind(), questions: [] };
+    if (d.nodeType !== 9) return scanDom(d);
+    ensureObserver(d);
+    const rev = scanRevision.get(d) || 0;
+    const hit = scanMemo.get(d);
+    if (hit && hit.rev === rev) return hit.result;
+    const result = scanDom(d);
+    scanMemo.set(d, { rev, result });
+    return result;
+  };
+
+  function scanDom(d) {
     const questions = [];
     const covered = new Set();
     const foundEls = new Set();
@@ -114,23 +151,29 @@
 
   function pickContainers(d) {
     const found = [];
-    const seen = new Map();
-    const strongSel = new Set(CQ.STRONG_CONTAINER_SELECTORS || []);
-    for (const sel of CQ.CONTAINER_SELECTORS) {
-      const selStrong = strongSel.has(sel);
-      try {
-        d.querySelectorAll(sel).forEach(el => {
-          if (seen.has(el)) {
-            // 同一元素可能先后命中多个选择器（例如外层 div[id^="question"] 与 .singleQuesId）：
-            // 只要其中任意一个是强特征选择器，就保留 strong=true，不能因先命中弱选择器而丢掉强特征
-            if (selStrong) seen.get(el).strong = true;
-            return;
-          }
-          const item = { el, strong: selStrong };
-          seen.set(el, item);
-          found.push(item);
-        });
-      } catch (e) { /* 非法选择器 */ }
+    const strongAll = (CQ.STRONG_CONTAINER_SELECTORS || []).join(',');
+    try {
+      // 一次组合查询代替 19 次全页 querySelectorAll；NodeList 天然去重。
+      d.querySelectorAll(CQ.CONTAINER_SELECTORS.join(',')).forEach(el => {
+        let strong = false;
+        try { strong = !!(strongAll && el.matches(strongAll)); } catch (e) { /* ignore */ }
+        found.push({ el, strong });
+      });
+    } catch (e) {
+      // 兼容个别旧内核不接受组合选择器：退回逐条查询
+      const seen = new Map();
+      const strongSel = new Set(CQ.STRONG_CONTAINER_SELECTORS || []);
+      for (const sel of CQ.CONTAINER_SELECTORS) {
+        const selStrong = strongSel.has(sel);
+        try {
+          d.querySelectorAll(sel).forEach(el => {
+            if (seen.has(el)) { if (selStrong) seen.get(el).strong = true; return; }
+            const item = { el, strong: selStrong };
+            seen.set(el, item);
+            found.push(item);
+          });
+        } catch (e2) { /* 非法选择器 */ }
+      }
     }
     if (!found.length) return [];
     /* 结果/回顾页会在整页根节点上挂 .fanyaMarking.TiMu：它包含多个真正的单题容器，
@@ -143,10 +186,12 @@
       return true;
     });
     if (!pruned.length) return [];
+    const outerSet = new Set(pruned.map(x => x.el));
     return pruned.filter(x => {
       const el = x.el;
       if (!el.isConnected) return false;
-      if (pruned.some(o => o !== x && o.el.contains(el))) return false; // 同层级只留最外层
+      // 同层级只留最外层：沿祖先链查集合，避免 O(k²) 成对 contains。
+      for (let p = el.parentElement; p; p = p.parentElement) if (outerSet.has(p)) return false;
       const text = U.norm(el.innerText || el.textContent || '');
       const hasImg = !!el.querySelector('img');
       if (text.length < 4 && !hasImg) return false;
@@ -457,13 +502,76 @@
     return anc;
   }
 
-  /* ---------- 终极兜底：按题目信号 + 选项行扫描任意容器（无 input 的自定义点击选项页） ---------- */
+  /* ---------- 终极兜底：按题目信号 + 选项行扫描任意容器（无 input 的自定义点击选项页） ----------
+   * 性能说明：旧实现对页面上每个 div/li/section/td/fieldset/p 都调用 innerText 并正则，
+   * 在大页面上会反复触发布局计算。现在先用 TreeWalker 扫描文本节点，只对命中了题型/题号/
+   * 空位/分值等线索的文本节点向上取少量候选容器，再做严格 questionSignals 校验。
+   * 整页文本完全没有线索时直接返回，不进行逐元素布局读取。 */
+  const SIGNAL_HINT = /单选|多选|不定项|判断|填空|简答|问答|论述|名词解释|计算\s*题|分析\s*题|综合\s*题|选择\s*题|分\s*[)）]|[（(]\s*[)）]|_{2,}|第\s*(?:\d{1,3}|[一二三四五六七八九十]{1,3})\s*题|[？?]|答案\s*[:：]|^\s*(?:\d{1,3}|[一二三四五六七八九十]{1,3})\s*[、.．)）（【〕]/;
+
+  function collectSignalCandidates(d) {
+    const out = new Set();
+    const root = d.body || d.documentElement;
+    if (!root) return out;
+    let pageText = '';
+    try { pageText = root.textContent || ''; } catch (e) { return out; }
+    if (!pageText || !SIGNAL_HINT.test(pageText)) return out;
+    let walker;
+    try { walker = d.createTreeWalker(root, NodeFilter.SHOW_TEXT); } catch (e) { return null; }
+    let node;
+    while ((node = walker.nextNode())) {
+      const s = node.nodeValue;
+      if (!s || s.length < 2 || !SIGNAL_HINT.test(s)) continue;
+      const parent = node.parentElement;
+      if (!parent) continue;
+      const tag = parent.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE') continue;
+      let el = parent;
+      for (let i = 0; i < 16 && el && el.nodeType === 1 && el !== d.documentElement; i++, el = el.parentElement) {
+        if (/^(DIV|LI|SECTION|TD|FIELDSET|P)$/.test(el.tagName)) out.add(el);
+      }
+    }
+    return out;
+  }
+
   function extractBySignals(d, covered, foundEls) {
+    const out = [];
+    const used = new Set();
+    const candidates = collectSignalCandidates(d);
+    if (candidates === null) {
+      // 极旧环境无法创建 TreeWalker 时退回旧全量扫描
+      return extractBySignalsFull(d, covered, foundEls);
+    }
+    if (!candidates.size) return out;
+    const cands = Array.from(candidates);
+    const depth = el => { let n = 0, p = el; while (p && p.parentElement) { n++; p = p.parentElement; } return n; };
+    cands.sort((a, b) => depth(b) - depth(a)); // 由内向外：先小容器后大容器
+    for (const el of cands) {
+      if (!el.isConnected) continue;
+      let skip = false;
+      for (const u of used) { if (el.contains(u) || u.contains(el)) { skip = true; break; } }
+      if (!skip) for (const u of foundEls) { if (el.contains(u) || u.contains(el)) { skip = true; break; } }
+      if (!skip) for (const c of covered) { if (el.contains(c)) { skip = true; break; } }
+      if (skip) continue;
+      const text = U.norm(el.innerText || el.textContent || '');
+      if (text.length < 10 || text.length > 600) continue;
+      if (!questionSignals(text)) continue;
+      const options = collectOptionRows(el, true).map((r, i) => parseOption(r, i)).filter(Boolean);
+      if (options.length < 2) continue;
+      const q = extractContainer(el, d, false, true);
+      if (!q) continue;
+      used.add(el);
+      out.push(q);
+    }
+    return out;
+  }
+
+  function extractBySignalsFull(d, covered, foundEls) {
     const out = [];
     const used = new Set();
     const cands = Array.from(d.querySelectorAll('div,li,section,td,fieldset,p'));
     const depth = el => { let n = 0, p = el; while (p && p.parentElement) { n++; p = p.parentElement; } return n; };
-    cands.sort((a, b) => depth(b) - depth(a)); // 由内向外：先小容器后大容器
+    cands.sort((a, b) => depth(b) - depth(a));
     for (const el of cands) {
       if (!el.isConnected) continue;
       const text = U.norm(el.innerText || el.textContent || '');

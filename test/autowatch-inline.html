@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>自动看课回归：内联视频</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; margin: 24px; background: #f3f6fb; color: #1f2937; }
+  .chapter_item { background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 16px; max-width: 760px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  video { display: block; width: 560px; height: 260px; background: #000; border-radius: 8px; }
+</style></head>
+<body>
+  <div class="chapter_item">
+    <h1 class="chapter_title">内联视频：本地回归样本</h1>
+    <video id="lesson-video" class="vjs-tech" muted playsinline preload="auto" controls>
+      <source src="/tiny-video.mp4" type="video/mp4">
+    </video>
+  </div>
+  <script>
+    window.__events = [];
+    const v = document.getElementById('lesson-video');
+    function log(name) {
+      window.__events.push({ name, at: Date.now(), rate: v.playbackRate, muted: v.muted, currentTime: Math.round(v.currentTime * 100) / 100, duration: isFinite(v.duration) ? v.duration : null, paused: v.paused, ended: v.ended });
+      v.dataset.testEvents = JSON.stringify(window.__events);
+    }
+    ['loadedmetadata', 'play', 'playing', 'pause', 'ended', 'seeked', 'ratechange'].forEach(name => v.addEventListener(name, () => log(name)));
+  </script>
+</body></html>

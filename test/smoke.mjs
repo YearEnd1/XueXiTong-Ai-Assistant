@@ -156,7 +156,7 @@ ok('parse: numeric-key object mapping', (() => {
 
 // 14. v1.4.5：粘贴解锁配置 + 重试提示词
 {
-  ok('version: 1.5.0', CQ.VERSION === '1.5.0');
+  ok('version: 1.5.1', CQ.VERSION === '1.5.1');
   ok('config: unlockPaste default on', CQ.DEFAULT_CONFIG.unlockPaste === true);
   ok('normalize: unlockPaste false preserved', CQ.store.normalize({ unlockPaste: false }).unlockPaste === false);
   ok('normalize: unlockPaste default on when omitted', CQ.store.normalize({ unlockPaste: undefined }).unlockPaste === true);
@@ -217,7 +217,7 @@ ok('parse: numeric-key object mapping', (() => {
   ok('autoWatch: invalid speed falls back to 2x', CQ.store.normalize({ autoWatchSpeed: '16' }).autoWatchSpeed === 2 && CQ.store.normalize({ autoWatchSpeed: 'fast' }).autoWatchSpeed === 2);
   const autoSrc = fs.readFileSync(new URL('../src/content/automation.js', import.meta.url), 'utf8');
   ok('autoWatch: module exposes start/stop/status/taskList and is registered in manifest', ['A.start = function', 'A.stop = function', 'A.status = function', 'A.taskList = function'].every(s => autoSrc.includes(s)) && JSON.stringify(JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).content_scripts).includes('src/content/automation.js'));
-  ok('version: manifest version matches CQ.VERSION 1.5.0', JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).version === CQ.VERSION);
+  ok('version: manifest version matches CQ.VERSION 1.5.1', JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).version === CQ.VERSION);
 }
 
 // 17. v1.5.0：悬浮窗手动尺寸（默认自适应 null，合法数值取整，越界夹紧，非法值回退）

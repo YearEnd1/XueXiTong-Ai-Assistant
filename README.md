@@ -4,7 +4,7 @@
 
 A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages, extracts questions, and asks your configured LLM API for answers. It supports preview-then-fill, **answer verification** (re-answer mismatched questions), and optional auto-submit.
 
-> **Microsoft Edge 加载项商店已上架**：[点击安装](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)（商店线上仍是旧名称「学习通 AI 自动答题助手」v1.4.5；本仓库源码 v1.5.0 已更名为「学习通AI助手」，尚未提交商店更新）
+> **Microsoft Edge 加载项商店已上架**：[点击安装](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)（商店原线上版本为旧名称 v1.4.5；本仓库 v1.5.1 已更名为「学习通AI助手」，并已更新到商店提交审核）
 >
 > **Available on Microsoft Edge Add-ons**: [Install Chaoxing AI Auto Answer Assistant](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)
 
@@ -42,7 +42,7 @@ A Chromium (Edge) browser extension that auto-detects **Chaoxing** answer pages,
 
 ### 方式一：从 Microsoft Edge 加载项商店安装（推荐）
 
-打开 [Microsoft Edge 加载项 - 学习通 AI 自动答题助手（商店旧名）](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)，点击 **获取** 即可安装。本仓库 v1.5.0 的新名称「学习通AI助手」、标签切页新界面、可调尺寸与主题配色尚未推送到商店。
+打开 [Microsoft Edge 加载项 - 学习通AI助手（商店 ID 不变）](https://microsoftedge.microsoft.com/addons/detail/adflghbikboheadlnldkdbnleaeaefll)，点击 **获取** 即可安装。v1.5.1 的新名称「学习通AI助手」、自动看课、标签切页新界面、可调尺寸、倍速按钮与主题配色已提交商店更新；审核通过前商店仍可能显示旧版。
 
 ### 方式二：从源码加载（开发者 / 离线安装）
 
@@ -196,7 +196,7 @@ For study assistance only. Please follow your school's academic integrity rules 
 - `node test/autowatch-regression.mjs`：自动看课真实扩展回归（需本机 Edge、真实扩展、本机静态页/小视频），覆盖默认关闭、iframe 视频静音 2× 播完（原生 ended）、已完成视频跳过、文档自动翻页到末页停止、悬浮窗「看课」页签启动/停止、顶层内联视频、无媒体 iframe 空闲超时后标记失败并明确显示未完成、两层嵌套 iframe 的任务发现/owner 转发/播放完成（含「任务点未完成」与 `isPassed:"false"` 反例）、打开时已停在结尾的未完成视频先归零重播再完成，以及同标签页手动换页续跑和目录换章 `pushState` 场景（含地址先变、旧正文 1.6 秒后才替换的竞态：等待期间不重播旧任务并显示等待提示）。
 - `node test/benchmark.mjs --json out.json`：提取性能基准（需本机 Edge、不加载扩展、纯合成 2.2 万节点 DOM），输出冷扫描 / 命中缓存 / `detectPage` 中位数；当前结果与方法见 [PERFORMANCE.md](./PERFORMANCE.md)。
 - `test/cdp-*.mjs` + `test/serve.js`：基于 CDP 的浏览器回归（需本机 Edge；详见测试脚本注释）。
-- 版本历史：v1.0 基础答题  |  v1.1 悬浮窗常驻/识别修复  |  v1.2 多空填空修复 + 答案检测  |  v1.2.1 Qwen 预设扩充  |  v1.3.0 交卷后自动跳转下一章节（可开关）  |  v1.3.1 总开关（一键暂停全部功能）  |  v1.3.2 总开关滑动样式 + 悬浮面板开关 + 学习通作业/考试填空题回填修复（UEditor/第N空结构）  |  v1.3.3 学习通 UEditor 桥接修复（事件冒泡 + 隐藏输入框同步 + 触发自动保存）  |  v1.3.4 悬浮窗重复弹出修复（多框架/扩展重载残留，每标签页只保留一个面板）  |  v1.3.5 解析容错（截断数组修复 + 键值映射 + 重试自动抬高 max_tokens）  |  v1.3.6 HTML 误返回识别（API 地址填成网站时自动补 /v1 重试并给出明确提示）  |  v1.3.7 悬浮窗不显示修复（仲裁前探活清理死框架、隐藏 iframe 不再抢归属）  |  v1.4.0 网页智能显示与一键屏蔽/撤销（⊘、已屏蔽网站管理） + OpenAI 兼容 / Anthropic Claude 双协议 + 模型探测与下拉选择 + 设置页布局修复  |  v1.4.5 低置信度不填写提示与重试（输出最可能答案）+ 输出结果复制（单题/全部/纯文本视图）+ 粘贴解锁（自动屏蔽禁止粘贴，面板/设置可开关）  |  v1.4.6 修复章节测验漏识别题目与选项（学习通新版自定义选项行按语义识别；英文/全角括号开头选项与前缀剥离修复；外层强特征容器标记修复）  |  v1.4.7 填空题 UEditor 回填修复（主世界桥 + 可见编辑区兜底同步）+ 图片题干/图片选项识别与多模态视觉发送  |  v1.4.8 悬浮窗跨 iframe 托管（真实面板挂顶层，可拖出 iframe 不再被裁剪；顶层无脚本自动回退子框架本地；面板改挂 `<html>`、挂载后与尺寸变化时重新钳制视口，修复 body transform 随滚动消失及旧 iframe 大坐标 uiPos 跑出屏幕）  |  v1.4.9 多 iframe 题目聚合（把同一标签页跨域子 iframe 的题目按框架顺序合并为全局题单，AI 答题 / 重试一次请求完整题单，应用 / 清空 / 交卷 / 屏蔽由顶层面板统一驱动并回填到对应子框架）  |  v1.5.0 自动看课（默认关闭；iframe/顶层视频静音倍速播完、文档 PPT 自动翻页、空闲超时跳过、可停止与下一节开关）+ 提取性能优化（扫描版本缓存、合并选择器、无题目特征提前退出；2.2 万节点合成页冷扫描约 5.5–7.5× 提速，缓存命中约 0.1–0.4µs）；悬浮窗更名为「学习通AI助手」并重做界面（顶栏左「答题」/右「看课」标签点击切换，刷新保持当前页签，原悬浮窗坐标保存逻辑保持；顶栏药丸紧贴标题、齿轮设置入口、可调尺寸、7 套配色主题、设置页实时预览与已打开面板实时换肤）
+- 版本历史：v1.0 基础答题  |  v1.1 悬浮窗常驻/识别修复  |  v1.2 多空填空修复 + 答案检测  |  v1.2.1 Qwen 预设扩充  |  v1.3.0 交卷后自动跳转下一章节（可开关）  |  v1.3.1 总开关（一键暂停全部功能）  |  v1.3.2 总开关滑动样式 + 悬浮面板开关 + 学习通作业/考试填空题回填修复（UEditor/第N空结构）  |  v1.3.3 学习通 UEditor 桥接修复（事件冒泡 + 隐藏输入框同步 + 触发自动保存）  |  v1.3.4 悬浮窗重复弹出修复（多框架/扩展重载残留，每标签页只保留一个面板）  |  v1.3.5 解析容错（截断数组修复 + 键值映射 + 重试自动抬高 max_tokens）  |  v1.3.6 HTML 误返回识别（API 地址填成网站时自动补 /v1 重试并给出明确提示）  |  v1.3.7 悬浮窗不显示修复（仲裁前探活清理死框架、隐藏 iframe 不再抢归属）  |  v1.4.0 网页智能显示与一键屏蔽/撤销（⊘、已屏蔽网站管理） + OpenAI 兼容 / Anthropic Claude 双协议 + 模型探测与下拉选择 + 设置页布局修复  |  v1.4.5 低置信度不填写提示与重试（输出最可能答案）+ 输出结果复制（单题/全部/纯文本视图）+ 粘贴解锁（自动屏蔽禁止粘贴，面板/设置可开关）  |  v1.4.6 修复章节测验漏识别题目与选项（学习通新版自定义选项行按语义识别；英文/全角括号开头选项与前缀剥离修复；外层强特征容器标记修复）  |  v1.4.7 填空题 UEditor 回填修复（主世界桥 + 可见编辑区兜底同步）+ 图片题干/图片选项识别与多模态视觉发送  |  v1.4.8 悬浮窗跨 iframe 托管（真实面板挂顶层，可拖出 iframe 不再被裁剪；顶层无脚本自动回退子框架本地；面板改挂 `<html>`、挂载后与尺寸变化时重新钳制视口，修复 body transform 随滚动消失及旧 iframe 大坐标 uiPos 跑出屏幕）  |  v1.4.9 多 iframe 题目聚合（把同一标签页跨域子 iframe 的题目按框架顺序合并为全局题单，AI 答题 / 重试一次请求完整题单，应用 / 清空 / 交卷 / 屏蔽由顶层面板统一驱动并回填到对应子框架）  |  v1.5.0 自动看课（默认关闭；iframe/顶层视频静音倍速播完、文档 PPT 自动翻页、空闲超时跳过、可停止与下一节开关）+ 提取性能优化（扫描版本缓存、合并选择器、无题目特征提前退出；2.2 万节点合成页冷扫描约 5.5–7.5× 提速，缓存命中约 0.1–0.4µs）；悬浮窗更名为「学习通AI助手」并重做界面（顶栏左「答题」/右「看课」标签点击切换，刷新保持当前页签，原悬浮窗坐标保存逻辑保持；顶栏药丸紧贴标题、齿轮设置入口、可调尺寸、7 套配色主题、设置页实时预览与已打开面板实时换肤）  |  v1.5.1 修复答案结果顺序：统一按题号升序显示且漏答/低置信度不改变顺序；修复悬浮窗缩放时页签内容压在页脚、按钮被裁切且无法滚动到的问题；看课页倍速改为首屏可见的四段按钮（点击/方向键即时生效），自动看课与答题页签仍可左/右切换
 
 ---
 

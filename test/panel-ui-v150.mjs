@@ -227,6 +227,45 @@ try {
   await sleep(200);
   const mRes = await measure(topCtx);
   ok('7. 答题结果区可见、数据完整、三题样例高度 <= 430px 且没有横向溢出', mRes.resultRows === 3 && mRes.resultWidth > 100 && mRes.resultOverflow === 0 && mRes.cardOverflow <= 0 && mRes.rect.height <= 430, JSON.stringify({ rows: mRes.resultRows, height: mRes.rect.height, resultWidth: mRes.resultWidth, resultOverflow: mRes.resultOverflow, cardOverflow: mRes.cardOverflow, resultRect: mRes.panes.find(p => p.key === 'answer')?.rect }));
+
+  // 回归：真实回填结果会分到 pending/applied/skipped/failed 不同数组，且数组内部顺序未必等于题号。
+  // 无论输入怎样分桶/乱序，界面列表和「文本/复制全部」都必须按题号 1..N 升序，且每题状态正确。
+  const disordered = {
+    pending: [
+      { index: 6, type: 'single', answer: ['A'], confidence: 0.25, reason: '第 6 题的说明' },
+      { index: 1, type: 'single', answer: ['C'], confidence: 0.90, reason: '第 1 题的说明' }
+    ],
+    applied: [],
+    skipped: [
+      { index: 5, type: 'single', reason2: '模型未给出答案', canRetry: true },
+      { index: 3, type: 'single', reason2: '模型未给出答案', canRetry: true },
+      { index: 4, type: 'single', reason2: '模型未给出答案', canRetry: true }
+    ],
+    failed: [{ index: 2, type: 'judge', answer: ['对'], reason: '回填失败' }]
+  };
+  await evaluate(`(() => { CQ.panel.showResults(${JSON.stringify(disordered)}); return true; })()`, topCtx);
+  await sleep(150);
+  const resultOrder = JSON.parse(await evaluate(`JSON.stringify((() => {
+    const sh = document.getElementById('cq-ai-panel-host').shadowRoot;
+    const dom = Array.from(sh.querySelectorAll('[data-results] [data-row-idx]')).map(e => ({ index: Number(e.getAttribute('data-row-idx')), cls: e.className, text: e.textContent }));
+    sh.querySelector('[data-plain]').click();
+    const plain = (sh.querySelector('.copy-plain') || {}).textContent || '';
+    sh.querySelector('[data-plain]').click();
+    return { dom, plain };
+  })())`, topCtx));
+  const domOrder = resultOrder.dom.map(r => r.index).join(',');
+  const plainLines = resultOrder.plain.split('\n');
+  const plainOrder = plainLines.map(line => (line.match(/^(\d+)\./) || [])[1]).join(',');
+  const cls = Object.fromEntries(resultOrder.dom.map(r => [r.index, r.cls]));
+  ok('7b. 结果列表与纯文本/复制全部均按题号升序，跨状态桶乱序也不改变答案与状态', domOrder === '1,2,3,4,5,6' && plainOrder === '1,2,3,4,5,6' && /\bpend\b/.test(cls[1]) && /\bfail\b/.test(cls[2]) && /\bskip\b/.test(cls[3]) && /\bskip\b/.test(cls[4]) && /\bskip\b/.test(cls[5]) && /\bpend\b/.test(cls[6]) && /^1\. C/.test(plainLines[0]) && /^2\./.test(plainLines[1]) && /^6\. A/.test(plainLines[5]), JSON.stringify(resultOrder));
+
+  // 恢复三题样例供后续尺寸/主题/截图测试使用
+  await evaluate(`(() => { CQ.panel.showResults({ pending: [
+    { index: 1, type: 'single', answer: ['B'], confidence: 0.92, reason: '题干问的是城市，B 为正确选项。' },
+    { index: 2, type: 'multiple', answer: ['A', 'C', 'D'], confidence: 0.86, reason: '逐项核对教材定义后，A、C、D 描述正确，B 与题干矛盾。' },
+    { index: 3, type: 'fill', answer: ['10', '1'], confidence: 0.81, reason: '两个空的答案依次为 10 和 1。' }
+  ], applied: [], skipped: [], failed: [] }); return true; })()`, topCtx);
+  await sleep(200);
   await sleep(250);
   await shot('panel-v150-answer.png');
 
@@ -366,7 +405,9 @@ try {
   for (const th of PANEL_THEMES) {
     await setTheme(th.id);
     const tr = await waitFor(async () => { const m = await measure(topCtx); return { ok: m.theme === th.id && m.palette && m.palette.card === rgb(th.colors.main) && m.palette.head === rgb(th.colors['secondary-deep']) && m.palette.accent === rgb(th.colors.accent), m }; }, 5000, 120);
-    const m = tr.m || {}; const p = m.palette || {}; const c = th.colors || {};
+    // 主题切换带 .12s CSS 过渡；核心颜色先到不代表所有子元素过渡已结束，等过渡完成后再取最终色值。
+    await sleep(350);
+    const m = tr.ok ? await measure(topCtx) : (tr.m || {}); const p = m.palette || {}; const c = th.colors || {};
     const cond = m.theme === th.id && p.card === rgb(c.main) && p.head === rgb(c['secondary-deep']) && p.accent === rgb(c.accent) &&
       p.pillBg === rgb(c['pill-ok-bg']) && p.pillFg === rgb(c['pill-ok-fg']) && p.tabBg === rgb(c['active-tab-bg']) &&
       p.btnBg === rgb(c['btn-bg']) && p.btnFg === rgb(c['btn-fg']) && m.resultRows === 3 && m.cardOverflow <= 0;

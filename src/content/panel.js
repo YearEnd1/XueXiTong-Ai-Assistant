@@ -554,6 +554,34 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     els.card.querySelectorAll('[data-cmd="answer"], [data-cmd="retry"]').forEach(b => { b.disabled = busy; });
   };
 
+  // 统一结果顺序：按题号升序展示。回填结果由 applied/skipped/failed 等不同状态桶返回，
+  // 直接按桶拼接会让“未给出答案/低置信”的题跑到已作答的题前面；展示和复制都必须只看题号。
+  function orderedResultItems(res) {
+    const items = [];
+    const seen = new Set();
+    const add = (arr, tone) => {
+      for (const it of arr || []) {
+        if (!it) continue;
+        const key = String(it.index);
+        if (seen.has(key)) continue; // 同一题只显示一次（正常流程各状态桶互斥）
+        seen.add(key);
+        items.push({ it, tone });
+      }
+    };
+    add(res.pending, 'pend');
+    add(res.applied, 'ok');
+    add(res.skipped, 'skip');
+    add(res.failed, 'fail');
+    items.sort((a, b) => {
+      const ai = Number(a.it.index), bi = Number(b.it.index);
+      const aOk = Number.isFinite(ai), bOk = Number.isFinite(bi);
+      if (aOk && bOk && ai !== bi) return ai - bi;
+      if (aOk !== bOk) return aOk ? -1 : 1;
+      return 0;
+    });
+    return items;
+  }
+
   P.showResults = function (res, map) {
     if (!els.results) return;
     state.res = res || null;
@@ -561,16 +589,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     state.plainView = false;
     if (!res) { els.results.innerHTML = ''; return; }
     const rows = [];
-    const add = (arr, tone) => {
-      for (const it of arr || []) {
-        if (it.answer && it.answer.length) state.rowAnswers.set(String(it.index), it.answer.join('、'));
-        rows.push(rowHtml(it, tone));
-      }
-    };
-    add(res.pending, 'pend');
-    add(res.applied, 'ok');
-    add(res.skipped, 'skip');
-    add(res.failed, 'fail');
+    for (const { it, tone } of orderedResultItems(res)) {
+      if (it.answer && it.answer.length) state.rowAnswers.set(String(it.index), it.answer.join('、'));
+      rows.push(rowHtml(it, tone));
+    }
     const bar = '<div class="resbar"><span>输出结果 · 可拖动选中复制</span><span><button type="button" class="mini" data-plain title="以纯文本整段展示，方便手动全选复制">文本</button> <button type="button" class="mini" data-copy-all title="复制全部结果">复制全部</button></span></div>';
     els.results.innerHTML = bar + (rows.join('') || '<div class="row">暂无结果</div>');
   };
@@ -578,15 +600,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   function resultText() {
     const res = state.res;
     if (!res) return '';
-    const lines = [];
-    const add = arr => {
-      for (const it of arr || []) {
-        const ans = (it.answer || []).join('、');
-        lines.push(it.index + '. ' + (ans || '（无答案）'));
-      }
-    };
-    add(res.pending); add(res.applied); add(res.skipped); add(res.failed);
-    return lines.join('\n');
+    return orderedResultItems(res).map(({ it }) => {
+      const ans = (it.answer || []).join('、');
+      return it.index + '. ' + (ans || '（无答案）');
+    }).join('\n');
   }
 
   function togglePlainView() {

@@ -96,9 +96,17 @@
 .auto button.running:hover { background: var(--deep-hover); }
 .auto .autotext { min-width: 0; color: var(--autotext-fg); font-size: 10.5px; line-height: 1.45; background: var(--autotext-bg); border: 1px solid var(--autotext-border); border-radius: 7px; padding: 6px 8px; min-height: 40px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .auto .autotext:empty { display: none; }
-.auto-speed { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--autotext-border); border-radius: 7px; background: var(--autotext-bg); color: var(--autotext-fg); font-size: 10.5px; line-height: 1.4; }
-.auto-speed select { font: inherit; padding: 2px 6px; border: 1px solid var(--autotext-border); border-radius: 6px; background: var(--autotext-bg); color: var(--autotext-fg); outline: none; cursor: pointer; }
-.watch-note { margin-top: auto; padding-top: 7px; display: flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--watch-note); line-height: 1.4; }
+/* 播放倍速：放在看课栏顶部、四个选项一目了然；选中项用强调色实心高亮，不再是藏在底部的小下拉框。 */
+.speed-box { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 5px 7px; border: 1px solid var(--tabs-border); border-radius: 8px; background: var(--surface-soft); }
+.speed-title { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--pane-title); font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.speed-title::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+.speed-opts { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px; padding: 2px; border: 1px solid var(--tabs-border); border-radius: 8px; background: var(--secondary); }
+.speed-opt { min-width: 0; border: 0; border-radius: 6px; padding: 4px 1px; background: transparent; color: var(--tab-fg); font: inherit; font-size: 10.5px; font-weight: 700; line-height: 1.3; cursor: pointer; white-space: nowrap; transition: background .12s, color .12s, box-shadow .12s; }
+.speed-opt:hover { background: var(--tab-hover-bg); color: var(--tab-hover-fg); }
+.speed-opt.active { background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow-sm); }
+.speed-opt:active { transform: translateY(1px); }
+.speed-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.watch-note { flex: 0 0 auto; margin-top: auto; padding-top: 7px; display: flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--watch-note); line-height: 1.4; }
 .watch-note::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
 .results { max-height: 200px; overflow: auto; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); user-select: text; -webkit-user-select: text; cursor: text; }
 .results:empty { display: none; }
@@ -138,9 +146,12 @@ pre.copy-plain { margin: 0; padding: 6px 8px; font: 11px/1.5 Consolas,"Microsoft
 .foot:empty { display: none; }
 .foot::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.card.sized .workspace { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.card.sized .pane.active { flex: 1 1 auto; min-height: 0; }
-.card.sized .results { flex: 1 1 auto; min-height: 0; max-height: none; }
+/* 固定尺寸：页头/页签/页脚不参与收缩；工作区精确占用剩余高度，由当前页签自己纵向滚动。
+ * 之前 workspace 可收缩、pane 却允许内容溢出，窗口偏矮且状态文案换行时会盖到页脚上。 */
+.card.sized .body { overflow-y: hidden; }
+.card.sized .workspace { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.card.sized .pane.active { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.card.sized .pane-answer.active .results { flex: 1 1 0; min-height: 52px; max-height: none; }
 /* 手动改大小：四条边 + 四个角都是可拖动热区（不显示成按钮，悬停时出现淡强调色提示） */
 .resize-handle { position: absolute; z-index: 20; touch-action: none; background: transparent; transition: background .12s; }
 .resize-handle:hover { background: var(--resize-hover-bg); }
@@ -245,8 +256,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
           <span class="pane-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="4"></rect><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"></path></svg></span>
           <div><div class="pane-title">自动看课</div><div class="pane-sub">视频 · 文档 / PPT</div></div>
         </div>
+        <div class="speed-box" title="点击切换自动看课倍速，修改立即保存并应用到当前视频">
+          <span class="speed-title">播放倍速</span>
+          <div class="speed-opts" data-auto-speed role="radiogroup" aria-label="自动看课播放倍速">
+            <button type="button" class="speed-opt" role="radio" aria-checked="false" data-speed="1">1×</button>
+            <button type="button" class="speed-opt" role="radio" aria-checked="false" data-speed="1.25">1.25×</button>
+            <button type="button" class="speed-opt" role="radio" aria-checked="false" data-speed="1.5">1.5×</button>
+            <button type="button" class="speed-opt" role="radio" aria-checked="false" data-speed="2">2×</button>
+          </div>
+        </div>
         <div class="auto"><button type="button" data-cmd="autowatch" data-auto title="自动完成当前页的视频、文档/PPT 任务点（需先在设置页开启）">▶ 自动看课</button><span class="autotext" data-autotext>自动看课未开始</span></div>
-        <label class="auto-speed"><span>播放倍速</span><select data-auto-speed aria-label="自动看课播放倍速" title="修改立即生效并保存，自动看课运行中也可切换"><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
         <div class="watch-note">本地运行 · 不使用 AI API</div>
       </section>
     </div>
@@ -459,13 +478,29 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       await CQ.store.set(nc);
       if (P.onConfig) P.onConfig(nc);
     });
-    if (els.autoSpeed) els.autoSpeed.addEventListener('change', async () => {
-      const sp = Number(els.autoSpeed.value) || 2;
-      const c = await CQ.store.get();
-      const nc = { ...c, autoWatchSpeed: sp };
-      await CQ.store.set(nc);
-      if (P.onConfig) P.onConfig(nc);
-    });
+    if (els.autoSpeed) {
+      const opts = Array.from(els.autoSpeed.querySelectorAll('[data-speed]'));
+      const chooseSpeed = async sp => {
+        const n = Number(sp) || 2;
+        syncSpeedUi(n);
+        const c = await CQ.store.get();
+        const nc = { ...c, autoWatchSpeed: n };
+        await CQ.store.set(nc);
+        if (P.onConfig) P.onConfig(nc);
+      };
+      opts.forEach((b, i) => {
+        b.addEventListener('click', () => { chooseSpeed(b.dataset.speed); });
+        b.addEventListener('keydown', e => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          e.preventDefault();
+          const other = opts[i === 0 ? opts.length - 1 : i - 1];
+          const next = e.key === 'ArrowRight' ? (opts[i + 1] || opts[0]) : other;
+          next.focus();
+          chooseSpeed(next.dataset.speed);
+        });
+      });
+      syncSpeedUi(cfg.autoWatchSpeed || 2);
+    }
     card.querySelectorAll('[data-cmd]').forEach(btn => {
       btn.addEventListener('click', () => {
         if (commandRouter) {
@@ -547,6 +582,19 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   P.setStats = function (text) { if (els.stats) els.stats.innerHTML = text || ''; };
   P.setFoot = function (text) { if (els.foot) els.foot.textContent = text || ''; };
+
+  // 倍速选项是四个分段按钮：选中项用强调色实心高亮，并通过 aria-checked 暴露给辅助技术。
+  function syncSpeedUi(speed) {
+    const n = Number(speed) || 2;
+    if (!els.autoSpeed) return;
+    els.autoSpeed.dataset.value = String(n);
+    els.autoSpeed.querySelectorAll('[data-speed]').forEach(b => {
+      const on = Number(b.dataset.speed) === n;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
 
   P.setBusy = function (busy) {
     state.busy = busy;
@@ -668,7 +716,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   P.setAutoStatus = function (st) {
     if (!els.autoBtn || !els.autoText) return;
-    if (els.autoSpeed && st && st.speed && Number(st.speed) > 0) els.autoSpeed.value = String(Number(st.speed));
+    if (st && st.speed && Number(st.speed) > 0) syncSpeedUi(Number(st.speed));
     const s = st || {};
     const finishedStates = ['done', 'partial', 'failed', 'stopped', 'empty'];
     const active = !!s.active && finishedStates.indexOf(s.status) === -1;
@@ -689,7 +737,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   };
   P.setAutoSpeed = function (speed) {
     const sp = Number(speed) || 2;
-    if (els.autoSpeed && document.activeElement !== els.autoSpeed) els.autoSpeed.value = String(sp);
+    syncSpeedUi(sp);
   };
 
   function rowHtml(it, tone) {
